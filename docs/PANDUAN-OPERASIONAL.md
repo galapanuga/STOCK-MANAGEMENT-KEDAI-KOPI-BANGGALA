@@ -57,16 +57,20 @@ Perbaikan mutasi yang berasal dari penjualan dilakukan admin lewat
 
 - Aplikasi menutup sesi otomatis setelah **15 menit** tanpa sentuhan, klik,
   ketikan, atau gulir. Sinkronisasi di latar belakang tidak memperpanjang sesi.
-  Simpan transaksi sebelum meninggalkan perangkat; isian formulir yang belum
-  disimpan hilang saat sesi berakhir.
+  Klik pertama setelah batas itu mengakhiri sesi. Tab lain yang berbagi sesi
+  browser yang sama ikut keluar. Simpan transaksi sebelum
+  meninggalkan perangkat; isian formulir yang belum disimpan hilang saat sesi
+  berakhir.
 - Di mode cloud, satu akun hanya aktif di satu perangkat. Login terakhir
   menggantikan sesi sebelumnya, dan perangkat lama keluar setelah menerima
-  perubahan. Perangkat yang sedang offline masih dapat mencatat; sesi diperiksa
+  perubahan. Server juga menolak transaksi dari perangkat yang sudah
+  digantikan. Perangkat yang sedang offline masih dapat mencatat; sesi diperiksa
   sebelum antreannya dikirim. Jika sudah digantikan, masuk lagi dengan akun
   pemilik antrean—transaksi tertunda tetap tersimpan. Sesi yang berakhir saat
   perangkat offline baru bisa dibuka lagi setelah internet tersedia.
-- **Mode Lokal** tidak membatasi lintas perangkat karena akun tersimpan terpisah
-  di setiap browser.
+- **Mode Lokal** hanya dapat dibuka di satu tab per browser. Jika tab kedua
+  diblokir, tutup tab pertama lalu pilih **Muat ulang**. Akun lokal tersimpan
+  terpisah di setiap browser.
 
 ## Pergantian sif dan transaksi offline
 

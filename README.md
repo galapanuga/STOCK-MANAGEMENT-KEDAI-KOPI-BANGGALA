@@ -211,10 +211,11 @@ npm run preview    # pratinjau hasil build (PWA aktif)
 - Profil nonaktif ditolak untuk operasi bisnis di server. Perangkat yang
   terhubung dapat menerima perubahan profil lewat Realtime; perangkat offline
   tidak langsung mengetahui perubahan akun.
-- Login cloud mendaftarkan penanda sesi perangkat di `profiles.sesi_aktif`.
-  Login terakhir menggantikan sesi sebelumnya; perangkat lama berhenti saat
-  menerima perubahan atau saat mencoba mengirim antrean. Pembatasan ini tidak
-  berlaku untuk Mode Lokal yang akunnya terpisah di setiap browser.
+- Login cloud mendaftarkan penanda sesi perangkat di `profiles.sesi_aktif`
+  memakai klaim `session_id` token. Login terakhir menggantikan sesi sebelumnya;
+  perangkat lama berhenti saat menerima perubahan atau mencoba menyinkronkan.
+  Server menolak akses bisnis dari sesi yang digantikan. Mode Lokal memakai
+  akun terpisah per browser dan hanya dapat dibuka di satu tab sekaligus.
 
 ---
 

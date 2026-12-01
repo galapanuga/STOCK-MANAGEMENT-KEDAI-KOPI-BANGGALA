@@ -9,19 +9,21 @@ function unduh(nama: string, blob: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
+export function escapeCSV(nilai: string | number): string {
+  let teks = String(nilai ?? '')
+  // Teks yang diawali rumus dibaca spreadsheet sebagai formula, bukan catatan.
+  if (typeof nilai === 'string' && /^(?:\s*[=+@\-]|[\t\r\n])/.test(teks)) teks = `'${teks}`
+  return /[";\n\r]/.test(teks) ? `"${teks.replace(/"/g, '""')}"` : teks
+}
+
 export function unduhCSV(
   nama: string,
   header: string[],
   baris: (string | number)[][],
 ): void {
-  const escape = (nilai: string | number) => {
-    const teks = String(nilai ?? '')
-    return /[";\n\r]/.test(teks) ? `"${teks.replace(/"/g, '""')}"` : teks
-  }
-
   const isi =
     '\uFEFF' +
-    [header, ...baris].map((r) => r.map(escape).join(';')).join('\r\n')
+    [header, ...baris].map((r) => r.map(escapeCSV).join(';')).join('\r\n')
 
   unduh(
     nama.endsWith('.csv') ? nama : `${nama}.csv`,

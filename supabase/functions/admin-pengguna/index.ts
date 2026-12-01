@@ -78,13 +78,8 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  const { data: profilAdmin, error: profilError } = await admin
-    .from('profiles')
-    .select('id, role, aktif')
-    .eq('id', userData.user.id)
-    .maybeSingle()
-
-  if (profilError || !profilAdmin || profilAdmin.role !== 'admin' || !profilAdmin.aktif) {
+  const { data: adminAktif, error: profilError } = await klienPemanggil.rpc('banggala_is_admin')
+  if (profilError || adminAktif !== true) {
     return json({ error: 'Hanya admin aktif yang dapat mengelola pengguna.' }, 403)
   }
 

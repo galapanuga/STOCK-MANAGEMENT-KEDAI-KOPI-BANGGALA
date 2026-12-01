@@ -27,16 +27,24 @@ import { filterSetelahRiwayat, gantiSemuaDataCloud, mapProfilFromRow } from './s
 import {
   BATAS_DIAM_MS,
   ambilSesiPerangkat,
-  buatSesiPerangkat,
   catatAktivitas,
   hapusAktivitas,
   hapusSesiPerangkat,
   menungguTerlaluLama,
   sesiCocok,
+  sesiDariToken,
   simpanSesiPerangkat,
+  tandaiSesiBerakhir,
   terakhirAktivitas,
 } from './src/lib/sesiPerangkat'
-import { adaAntreanTertunda, antrekanAksi, pastikanAntreanKosong, prosesAntreanOutbox } from './src/lib/outboxQueue'
+import {
+  adaAntreanTertunda,
+  antrekanAksi,
+  kirimItemKeCloud,
+  pastikanAntreanKosong,
+  prosesAntreanOutbox,
+} from './src/lib/outboxQueue'
+import { escapeCSV } from './src/lib/csv'
 import { terapkanSnapshot } from './src/lib/sinkron'
 
 let jumlahCek = 0
@@ -454,17 +462,16 @@ function ujiSesiPerangkat(): void {
     },
   })
   try {
-    cek(sesiCocok(null, 'sesi-a'), 'Instalasi tanpa penanda sesi tidak mengunci perangkat')
+    cek(!sesiCocok(null, 'sesi-a'), 'Sesi cloud tanpa registrasi ditolak')
     cek(sesiCocok('sesi-a', 'sesi-a'), 'Sesi perangkat yang sama tetap berlaku')
     cek(!sesiCocok('sesi-baru', 'sesi-lama'), 'Sesi yang digantikan perangkat lain ditolak')
     cek(!sesiCocok('sesi-baru', null), 'Perangkat tanpa penanda sesi ditolak setelah akun dipakai di perangkat lain')
 
     hapusSesiPerangkat()
     cek(ambilSesiPerangkat() === null, 'Sesi perangkat kosong saat belum login')
-    const sesi = buatSesiPerangkat()
+    const sesi = 'a0de0000-0000-4000-8000-000000000001'
     simpanSesiPerangkat(sesi)
     sama(ambilSesiPerangkat(), sesi, 'Sesi perangkat tersimpan dan terbaca')
-    cek(sesi.length === 32 && /^[0-9a-f]+$/.test(sesi), 'Penanda sesi perangkat berupa 32 karakter hex')
     hapusSesiPerangkat()
     cek(ambilSesiPerangkat() === null, 'Sesi perangkat terhapus saat logout')
 
@@ -476,8 +483,25 @@ function ujiSesiPerangkat(): void {
     sama(terakhirAktivitas(), 1_000_000, 'Aktivitas beruntun tidak menulis ulang dalam 5 detik')
     cek(!menungguTerlaluLama(1_000_000 + BATAS_DIAM_MS - 1), 'Sesi masih berlaku sebelum batas diam')
     cek(menungguTerlaluLama(1_000_000 + BATAS_DIAM_MS), 'Sesi berakhir tepat pada batas diam')
+    catatAktivitas(1_000_000 + BATAS_DIAM_MS)
+    sama(terakhirAktivitas(), 1_000_000, 'Input pada batas diam tidak menghidupkan kembali sesi')
     catatAktivitas(1_100_000)
     sama(terakhirAktivitas(), 1_100_000, 'Aktivitas setelah jeda memperbarui waktu')
+
+    const isiToken = btoa(JSON.stringify({ session_id: 'sesi-token-1234567890' }))
+    sama(sesiDariToken(`header.${isiToken}.sig`), 'sesi-token-1234567890',
+      'Penanda sesi diambil dari klaim session_id access token')
+    cek(sesiDariToken('bukan.token.valid') === null, 'Token tanpa klaim sesi diabaikan')
+    cek(sesiDariToken(null) === null, 'Tanpa access token tidak ada penanda sesi')
+
+    // Logout menandai sesi berakhir agar tab lain di perangkat ikut keluar.
+    hapusAktivitas()
+    catatAktivitas(2_000_000)
+    tandaiSesiBerakhir(2_000_000)
+    cek(menungguTerlaluLama(2_000_000), 'Logout menandai sesi berakhir')
+    catatAktivitas(2_100_000)
+    cek(menungguTerlaluLama(2_100_000), 'Aktivitas setelah sesi berakhir tidak memperpanjang sesi')
+
     hapusAktivitas()
     cek(terakhirAktivitas() === null, 'Waktu aktivitas dihapus saat logout')
 
@@ -544,6 +568,44 @@ async function main(): Promise<void> {
   const pulihBayar = bacaBackup(JSON.parse(JSON.stringify(denganBayar)))
   sama(pulihBayar.penjualan[0].metodeBayar, 'tunai', 'Metode bayar Tunai bertahan saat backup dipulihkan')
   sama(pulihBayar.penjualan[1].metodeBayar, 'qris', 'Metode bayar QRIS bertahan saat backup dipulihkan')
+
+  for (const bagian of ['bahan', 'menu', 'users'] as const) {
+    const daftar = (backupKhusus[bagian] as { nama?: unknown }[]).map((baris, i) =>
+      i === 0 ? { ...baris, nama: undefined } : baris,
+    )
+    try {
+      bacaBackup({ ...backupKhusus, [bagian]: daftar })
+      cek(false, `Backup dengan nama ${bagian} kosong ditolak`)
+    } catch (error) {
+      cek(
+        error instanceof Error && error.message.includes('nama'),
+        `Backup dengan nama ${bagian} kosong ditolak`,
+      )
+    }
+  }
+
+  sama(escapeCSV('=1+1'), "'=1+1", 'Teks seperti rumus dinetralkan di CSV')
+  sama(escapeCSV('  =1+1'), "'  =1+1", 'Spasi awal tidak melewati perlindungan rumus CSV')
+  sama(escapeCSV('catatan; penting'), '"catatan; penting"', 'Pemisah tetap dikutip di CSV')
+  sama(escapeCSV(-5), '-5', 'Angka negatif tetap berupa angka di CSV')
+  sama(escapeCSV('a"b'), '"a""b"', 'Kutip ganda di-escape di CSV')
+
+  const aksiAsing = await kirimItemKeCloud(
+    {
+      id: 'uji-aksi-asing',
+      aksi: 'aksi_baru' as never,
+      tipeOperasi: 'insert',
+      payload: {},
+      createdAt: '',
+      retryCount: 0,
+    },
+    null as never,
+  ).then(() => null, (error) => error)
+  cek(
+    aksiAsing instanceof Error && aksiAsing.message.includes('tidak dikenal'),
+    'Aksi antrean yang tidak dikenal gagal, bukan dianggap terkirim',
+  )
+
   try {
     bacaBackup({
       ...backupKhusus,

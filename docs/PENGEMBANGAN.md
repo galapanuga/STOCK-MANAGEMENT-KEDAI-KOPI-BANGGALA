@@ -125,11 +125,26 @@ batas diam, dan snapshot usang.
 Cek penyimpanan browser menggunakan stub; skrip ini tidak membuktikan
 perilaku Realtime, RLS, service worker, atau Edge Function yang sudah dideploy.
 
+Skenario dua perangkat harus diuji di staging dengan dua browser:
+
+1. Perangkat A mencatat penjualan saat offline, lalu perangkat B login dengan
+   akun yang sama. Pastikan B tetap masuk setelah A dibuka kembali.
+2. Sambungkan A. Antreannya tidak boleh terkirim; A diminta login ulang dan
+   transaksinya tetap ada sampai A login lagi.
+3. Setelah A login lagi, pastikan B keluar dan antrean A terkirim tepat satu
+   kali. Sebelum A login lagi, pastikan B masih dapat memperbarui sesi dan
+   mencatat transaksi. Periksa `profiles.sesi_aktif` dan riwayat di database.
+
+Jalankan juga [regresi SQL sesi dan penjualan](../supabase/qa-sesi-penjualan.sql)
+di database uji kosong. Uji ini memakai sesi dan data sintetis, lalu membatalkan
+semua perubahan. Cakupannya meliputi RLS, RPC, registrasi sesi lama, pemulihan
+penjualan yang tanggalnya dikoreksi, dan nomor urut 999–1000.
+
 | Jika perubahan menyentuh… | Verifikasi tambahan |
 | --- | --- |
 | Stok, transaksi, atau resep | Uji resep biasa, menu tanpa resep, stok pas/kurang, serta koreksi/hapus sebagai admin. Bandingkan saldo dan riwayat pada perangkat kedua. |
 | Sinkronisasi | Putuskan jaringan, simpan, sambungkan kembali, dan cek bahwa satu transaksi masuk satu kali. Uji pergantian akun saat tertunda, konflik stok, serta refresh yang bertabrakan dengan perubahan baru. |
-| Login, sesi, atau perangkat | Uji logout otomatis setelah batas diam, termasuk saat aplikasi ditutup lalu dibuka lagi. Masuk dengan akun yang sama di perangkat kedua, lalu pastikan perangkat pertama keluar dan antreannya tidak terkirim sebelum login ulang. |
+| Login, sesi, atau perangkat | Uji logout pada input pertama setelah batas diam. Di Mode Lokal, buka dua tab: tab kedua diblokir sampai tab pertama ditutup. Di mode cloud, jalankan skenario dua perangkat di atas. |
 | Akun, role, RLS, atau Edge Function | Jalankan `deno check supabase/functions/admin-pengguna/index.ts` jika fungsi berubah. Di staging uji staf dan admin, status nonaktif/sesi lama, serta perubahan dua admin yang berjalan bersamaan. |
 | Backup dan SQL | Uji backup lama/baru, file tidak valid, migrasi ke cloud kosong lalu percobaan ulang, dan pemulihan yang disengaja. Jalankan di staging dengan data uji. |
 | PWA, tema, atau navigasi | Uji build pratinjau di browser: pemasangan, buka ulang offline, pemberitahuan versi baru, pilihan tema, serta fokus/navigasi keyboard jika terkait. |

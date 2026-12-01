@@ -47,6 +47,7 @@ const PESAN: Record<string, string> = {
   MUTASI_PENJUALAN: 'Mutasi ini terhubung ke penjualan. Ubah lewat transaksi penjualan.',
   JUMLAH_TIDAK_VALID: 'Jumlah harus lebih dari nol.',
   TIPE_MUTASI_TIDAK_VALID: 'Tipe mutasi tidak valid.',
+  SESI_DICABUT: 'Sesi akun ini sudah dipakai di perangkat lain. Silakan masuk lagi.',
 }
 
 function kodeDariPesan(pesan: string): string {
@@ -230,8 +231,7 @@ export async function hapusMutasiCloud(
 // PROFIL
 // ==============================================================================
 
-export async function ambilProfilCloud(id: string) {
-  const klien = pastikanKlien()
+export async function ambilProfilCloud(id: string, klien = pastikanKlien()) {
   const { data, error } = await klien
     .from('profiles')
     .select('id, username, nama, role, aktif, created_at, updated_at, password_changed_at, sesi_aktif')
@@ -260,9 +260,8 @@ export async function catatGantiPasswordCloud(): Promise<void> {
  * menggantikan sesi sebelumnya; perangkat lama menolak melanjutkan setelah
  * melihat `sesi_aktif` berubah.
  */
-export async function daftarkanSesiCloud(sesi: string): Promise<void> {
-  const klien = pastikanKlien()
-  const { error } = await klien.rpc('banggala_daftarkan_sesi', { p_sesi: sesi })
+export async function daftarkanSesiCloud(klien: ReturnType<typeof pastikanKlien>): Promise<void> {
+  const { error } = await klien.rpc('banggala_daftarkan_sesi')
   if (error) throw galatDari(error)
 }
 

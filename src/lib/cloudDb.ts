@@ -430,8 +430,7 @@ export async function simpanBahanCloud(klien: NonNullable<typeof supabase>, baha
 }
 
 export async function hapusBahanCloud(klien: NonNullable<typeof supabase>, id: string): Promise<void> {
-  const { error } = await klien.from('bahan').delete().eq('id', id)
-  if (error) throw error
+  await hapusKatalogCloud(klien, 'bahan', id)
 }
 
 export async function simpanMenuCloud(klien: NonNullable<typeof supabase>, menu: Menu): Promise<void> {
@@ -440,8 +439,17 @@ export async function simpanMenuCloud(klien: NonNullable<typeof supabase>, menu:
 }
 
 export async function hapusMenuCloud(klien: NonNullable<typeof supabase>, id: string): Promise<void> {
-  const { error } = await klien.from('menu').delete().eq('id', id)
+  await hapusKatalogCloud(klien, 'menu', id)
+}
+
+async function hapusKatalogCloud(klien: NonNullable<typeof supabase>, tabel: 'bahan' | 'menu', id: string) {
+  const { data, error } = await klien.from(tabel).delete().eq('id', id).select('id')
   if (error) throw error
+  if (data.length) return
+  // Nol baris bisa berarti sudah terhapus atau disembunyikan oleh RLS.
+  const periksa = await klien.rpc('banggala_is_admin')
+  if (periksa.error) throw periksa.error
+  if (periksa.data !== true) throw new Error('Sesi admin aktif diperlukan untuk menghapus katalog.')
 }
 
 export async function simpanPengaturanCloud(klien: NonNullable<typeof supabase>, pengaturan: Pengaturan): Promise<void> {

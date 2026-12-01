@@ -56,8 +56,13 @@ penjualan menghapus mutasi terkait melalui `ON DELETE CASCADE`.
    fungsi tersebut langsung kembali; perubahan state kemudian disimpan ke cache.
 2. **Kirim dengan identitas pemilik.** `prosesAntreanOutbox` menggunakan
    `pemilikId` dan token sesi akun yang cocok. Sebelum mengirim, penanda
-   `sesi_aktif` dibandingkan dengan sesi perangkat lokal; perangkat yang sudah
-   digantikan berhenti dan diminta login lagi. `kirimItemKeCloud` memakai
+   `sesi_aktif` dibandingkan dengan `session_id` dari token pemilik; perangkat yang sudah
+   digantikan berhenti dan diminta login lagi. Jika pemeriksaan itu gagal
+   karena profil belum tersedia, antrean tetap tertunda. Server juga menolak
+   akses bisnis dari sesi yang sudah digantikan melalui RLS, RPC, dan Edge
+   Function. Sesi lama tetap bisa membaca profil sendiri untuk mendeteksi
+   pergantian perangkat.
+   `kirimItemKeCloud` memakai
    [`rpc.ts`](../src/lib/rpc.ts) untuk transaksi stok dan `cloudDb.ts` untuk
    data master. Satu entri bisa memicu beberapa permintaan (misalnya bahan
    baru dengan mutasi stok awal), jadi jangan anggap semuanya satu transaksi.
@@ -130,8 +135,10 @@ notifikasi versi diurus oleh
 | Antrean transaksi ditulis sebelum UI berubah | Pesan berhasil tidak boleh tampil jika perubahan belum masuk antrean perangkat. Penerimaan server diperiksa terpisah. |
 | Antrean terikat akun pembuat | Pergantian sif tidak boleh mengubah identitas pengirim atau membuat antrean kasir lama memblokir refresh kasir baru. |
 | Snapshot dijaga dengan sesi dan revisi | Respons yang terlambat tidak boleh mengganti perubahan lokal yang lebih baru atau dipakai setelah akun berganti. |
-| Login terakhir menggantikan sesi perangkat | Satu akun cloud hanya dipakai satu perangkat. Perangkat lama menolak melanjutkan setelah `sesi_aktif` berubah; perangkat offline baru mengetahuinya saat mencoba mengirim antrean. |
-| Logout otomatis setelah 15 menit diam | Perangkat kasir yang ditinggal tidak tetap terbuka. Waktu aktivitas disimpan di `localStorage` agar berlaku juga setelah aplikasi ditutup. |
+| Login terakhir menggantikan sesi perangkat | Registrasi mengikat `sesi_aktif` dan `sesi_mulai` ke sesi Supabase Auth; registrasi yang datang terlambat dari sesi lama ditolak. Perangkat offline memeriksa sesi saat mencoba menyinkronkan. |
+| Logout otomatis setelah 15 menit diam | Perangkat kasir yang ditinggal tidak tetap terbuka. Waktu aktivitas disimpan di `localStorage` agar berlaku juga setelah aplikasi ditutup; logout menandai sesi berakhir agar tab lain di perangkat yang sama ikut keluar. |
+| Mode Lokal memegang kunci browser | Satu tab memegang Web Lock sejak sebelum data dimuat sampai tab ditutup. Tab kedua tidak memuat atau menulis snapshot yang sama. |
+| Restore mempertahankan urutan nomor penjualan | Counter dibangun ulang dari tanggal yang tertulis pada nomor penjualan, karena tanggal transaksi dapat dikoreksi. |
 | Migrasi awal berbeda dari restore | `migrasi_data_awal` memeriksa cloud kosong di bawah kunci database. `ganti_semua_data` dipakai untuk penggantian yang disengaja. |
 | Cache rusak tidak dibuat ulang otomatis | Kerusakan cache dan pemasangan pertama membutuhkan respons berbeda; data lama mungkin masih bisa dipulihkan. |
 | Profil admin diubah di database sebelum Auth | Pengecekan minimal satu admin aktif perlu berjalan dengan perubahan profil yang dikunci; status login Auth adalah langkah terpisah yang bisa dicoba lagi. |

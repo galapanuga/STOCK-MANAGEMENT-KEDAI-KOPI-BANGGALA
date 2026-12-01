@@ -2,6 +2,8 @@ import type { DB } from '../types'
 import { muatDBSupabase } from './cloudDb'
 import { adaAntreanTertunda, ambilSemuaAntrean, prosesAntreanOutbox } from './outboxQueue'
 import { klienDenganToken, supabase, tokenUntukAkun } from './supabase'
+import { ambilProfilCloud } from './rpc'
+import { sesiDariToken } from './sesiPerangkat'
 
 /**
  * Urutan startup yang benar:
@@ -27,10 +29,14 @@ export async function sinkronkanAwal(
   await muat(async () => {
     const sesi = await klien.auth.getSession()
     const token = tokenUntukAkun(sesi.error ? null : sesi.data.session, pemilikId)
-    if (!token) return null
-    const snapshot = await muatDBSupabase(klienDenganToken(token))
+    const sesiId = sesiDariToken(token)
+    if (!token || !sesiId) return null
+    const klienSnapshot = klienDenganToken(token)
+    const snapshot = await muatDBSupabase(klienSnapshot)
+    const profil = await ambilProfilCloud(pemilikId, klienSnapshot)
     const terbaru = await klien.auth.getSession()
-    return !terbaru.error && tokenUntukAkun(terbaru.data.session, pemilikId) ? snapshot : null
+    return profil?.aktif && profil.sesiAktif === sesiId && !terbaru.error &&
+      sesiDariToken(tokenUntukAkun(terbaru.data.session, pemilikId)) === sesiId ? snapshot : null
   })
 }
 

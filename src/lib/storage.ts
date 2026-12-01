@@ -195,6 +195,19 @@ export function bacaBackup(data: unknown): DB {
 
   const bahanIds = new Set(backup.bahan?.map((b) => b.id))
   const penjualanIds = new Set(backup.penjualan?.map((p) => p.id))
+
+  const teksValid = (nilai: unknown) => typeof nilai === 'string' && nilai.trim().length > 0
+  for (const bagian of ['users', 'bahan', 'menu'] as const) {
+    if (backup[bagian]?.some((baris) => !teksValid(baris.nama))) {
+      throw new Error(`Ada nama kosong pada bagian ${bagian} di backup.`)
+    }
+  }
+  if (backup.bahan?.some((b) => !teksValid(b.satuan) || !teksValid(b.kategori) ||
+      !Number.isFinite(b.stokMin) || b.stokMin < 0) ||
+      backup.menu?.some((m) => !teksValid(m.kategori))) {
+    throw new Error('Satuan, kategori, atau batas stok pada backup tidak valid.')
+  }
+
   for (const m of backup.mutasi ?? []) {
     if (!bahanIds.has(m.bahanId) || (m.tipe !== 'masuk' && m.tipe !== 'keluar') ||
         !Number.isFinite(m.jumlah) || m.jumlah <= 0 ||

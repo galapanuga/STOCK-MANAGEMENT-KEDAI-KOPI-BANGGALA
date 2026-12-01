@@ -71,6 +71,7 @@ Langkah penggunaan harian ada di [Panduan Operasional](../docs/PANDUAN-OPERASION
    - RPC: `catat_penjualan`, `ubah_penjualan`, `hapus_penjualan`,
      `catat_mutasi`, `ubah_mutasi`, `hapus_mutasi`, `ganti_semua_data`,
       `migrasi_data_awal`, `catat_ganti_password`, `banggala_daftarkan_sesi`;
+   - fungsi pengecekan sesi aktif untuk RLS, RPC, dan Edge Function;
     - fungsi `banggala_ubah_profil_admin` untuk Edge Function, dengan hak
       eksekusi bagi `service_role`;
    - trigger profil otomatis dari `auth.users`;
@@ -267,12 +268,15 @@ Buka <http://localhost:5173> dan login dengan akun admin dari langkah 5.
    menghapus tabel lama `pengguna` bila ada.
 3. **Terapkan SQL dan grant lebih dulu.** Jalankan `supabase/schema.sql` agar
    kolom `penjualan.metode_bayar`, constraint `penjualan_metode_bayar_check`,
-   kolom `profiles.sesi_aktif`, fungsi `banggala_daftarkan_sesi` beserta
-   grant-nya, serta definisi `catat_penjualan`/`ubah_penjualan` dengan
+   kolom `profiles.sesi_aktif` dan `profiles.sesi_mulai`, fungsi
+   `banggala_daftarkan_sesi()` beserta grant-nya, policy yang memeriksa sesi,
+   serta definisi `catat_penjualan`/`ubah_penjualan` dengan
    `p_metode_bayar` terpasang. Untuk kode pada `e3a1025`, pastikan juga definisi
    terbaru `ganti_semua_data`, `migrasi_data_awal`,
    `banggala_ubah_profil_admin` beserta grant, serta indeks
    `idx_penjualan_tanggal_id` dan `idx_mutasi_tanggal_id` tersedia.
+   Sesi dari build lama harus **login ulang** setelah SQL dan frontend baru
+   terpasang. Login dari build lama akan gagal karena RPC registrasi berubah.
 4. **Deploy `admin-pengguna`, lalu frontend.** Jika Vercel otomatis merilis
    perubahan `main`, selesaikan langkah backend sebelum memicu rilis frontend
    yang bergantung padanya.
@@ -425,12 +429,13 @@ where schemaname = 'public' and tablename in ('penjualan', 'mutasi');
   Perangkat offline mungkin masih memakai profil cache; perubahan izin
   diperiksa kembali di server saat perangkat mengakses cloud.
 - Login cloud menulis `profiles.sesi_aktif` lewat `banggala_daftarkan_sesi`.
-  Login terakhir menggantikan penanda sesi perangkat sebelumnya. Perangkat lama
-  yang online keluar setelah menerima perubahan Realtime; perangkat offline
-  baru mengetahuinya saat mencoba mengirim antrean. Perangkat yang belum
-  memiliki penanda sesi lokal tetap dapat memakai akun sampai akun itu login di
-  perangkat lain. Untuk memaksa semua perangkat akun keluar, isi kolom dengan
-  nilai acak agar tidak ada perangkat yang cocok:
+  Nilainya adalah klaim `session_id` token login terakhir, dan server memakai
+  klaim yang sama untuk menolak akses bisnis dari sesi lama (RLS, RPC,
+  dan Edge Function). Login terakhir menggantikan sesi perangkat sebelumnya.
+  Perangkat lama yang online keluar setelah menerima perubahan Realtime;
+  perangkat offline baru mengetahuinya saat mencoba mengirim antrean. Untuk
+  memaksa semua perangkat akun keluar, isi kolom dengan nilai acak agar tidak
+  ada perangkat yang cocok:
   `update profiles set sesi_aktif = gen_random_uuid()::text where username = 'nama_kasir';`
 
 Untuk langkah admin di layar, lihat

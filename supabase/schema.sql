@@ -4,7 +4,7 @@
 -- Model keamanan:
 --   * Login memakai Supabase Auth (email sintetis username@banggala.local)
 --   * Identitas & role disimpan di public.profiles (tanpa hash password)
---   * RLS ketat: baca = pengguna aktif; ubah master = admin
+--   * RLS memeriksa sesi aktif; profil sendiri tetap bisa dibaca untuk login
 --   * Seluruh transaksi stok WAJIB lewat RPC (tidak ada tulis langsung)
 --   * Nomor penjualan & validasi stok dihitung atomik di server
 --
@@ -34,6 +34,7 @@ create table if not exists profiles (
 
 alter table profiles add column if not exists password_changed_at timestamptz;
 alter table profiles add column if not exists sesi_aktif text;
+alter table profiles add column if not exists sesi_mulai timestamptz;
 
 -- ------------------------------------------------------------------------------
 -- 2. PENGATURAN KEDAI (satu baris)
@@ -181,6 +182,7 @@ as $$
   select exists (
     select 1 from profiles
     where id = auth.uid() and aktif = true
+      and sesi_aktif = auth.jwt() ->> 'session_id'
   );
 $$;
 
@@ -194,6 +196,7 @@ as $$
   select exists (
     select 1 from profiles
     where id = auth.uid() and role = 'admin' and aktif = true
+      and sesi_aktif = auth.jwt() ->> 'session_id'
   );
 $$;
 
@@ -210,6 +213,10 @@ begin
   select * into v_profil from profiles where id = auth.uid() and aktif = true;
   if v_profil.id is null then
     raise exception using errcode = 'P0001', message = 'AKUN_TIDAK_AKTIF';
+  end if;
+  if auth.jwt() ->> 'session_id' is null
+     or v_profil.sesi_aktif is distinct from (auth.jwt() ->> 'session_id') then
+    raise exception using errcode = 'P0001', message = 'SESI_DICABUT';
   end if;
   return v_profil;
 end;
@@ -234,32 +241,45 @@ end;
 $$;
 
 -- Klien tidak boleh menulis profiles langsung. RPC ini hanya menyentuh tanggal
--- ganti password milik pemanggil sendiri.
+-- ganti password milik pemanggil sendiri, dan hanya dari sesi perangkat aktif.
 create or replace function public.catat_ganti_password()
-returns void
-language sql
-security definer
-set search_path = public, pg_temp
-as $$
-  update profiles set password_changed_at = now() where id = auth.uid();
-$$;
-
--- Satu akun cloud hanya aktif di satu perangkat. Login terakhir menimpa
--- penanda sesi; perangkat lama berhenti setelah melihat nilai ini berubah.
-create or replace function public.banggala_daftarkan_sesi(p_sesi text)
 returns void
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if p_sesi is null or length(p_sesi) < 16 then
+  perform public.banggala_profil_aktif();
+  update profiles set password_changed_at = now() where id = auth.uid();
+end;
+$$;
+
+-- Satu akun cloud hanya aktif di satu perangkat. Login terakhir menimpa
+-- penanda sesi; perangkat lama berhenti setelah melihat nilai ini berubah.
+drop function if exists public.banggala_daftarkan_sesi(text);
+create or replace function public.banggala_daftarkan_sesi()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_sesi text := auth.jwt() ->> 'session_id';
+  v_mulai timestamptz;
+begin
+  select created_at into v_mulai
+    from auth.sessions where user_id = auth.uid() and id = v_sesi::uuid;
+  if v_mulai is null then
     raise exception using errcode = 'P0001', message = 'SESI_TIDAK_VALID';
   end if;
 
   update profiles
-     set sesi_aktif = p_sesi
-   where id = auth.uid() and aktif = true;
+     set sesi_aktif = v_sesi, sesi_mulai = v_mulai
+   where id = auth.uid() and aktif = true
+     and (sesi_mulai is null or sesi_mulai < v_mulai or sesi_aktif = v_sesi);
+  if not found then
+    raise exception using errcode = 'P0001', message = 'SESI_DICABUT';
+  end if;
 end;
 $$;
 
@@ -371,7 +391,9 @@ begin
   on conflict (hari) do update set urut = penjualan_counter.urut + 1
   returning urut into v_urut;
 
-  return 'PJ-' || to_char(v_hari, 'YYYYMMDD') || '-' || lpad(v_urut::text, 3, '0');
+  -- lpad memotong bila panjang melebihi 3; jaga nomor 1000+ tetap utuh.
+  return 'PJ-' || to_char(v_hari, 'YYYYMMDD') || '-' ||
+    lpad(v_urut::text, greatest(3, length(v_urut::text)), '0');
 end;
 $$;
 
@@ -983,13 +1005,19 @@ begin
   insert into penjualan
   select * from jsonb_populate_recordset(null::penjualan, p_db -> 'penjualan');
 
-  -- Bangun ulang counter nomor dari data yang baru dimasukkan. Tanpa ini,
-  -- penjualan berikutnya setelah migrasi/restore bisa memakai nomor yang
-  -- sudah ada dan ditolak unique constraint.
+  -- Bangun ulang counter nomor dari nomor yang benar-benar terbit. Tanggal
+  -- transaksi bisa dikoreksi tanpa mengubah nomor, jadi nomor adalah acuannya.
   insert into penjualan_counter (hari, urut)
-  select (tanggal at time zone 'Asia/Jakarta')::date as hari,
-         max(coalesce((substring(nomor from '([0-9]+)$'))::integer, 0)) as urut
+  select hari, max(bagian[2]::integer) as urut
   from penjualan
+  cross join lateral regexp_matches(nomor,
+    '^PJ-([0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))-([0-9]{3,10})$') as cocok(bagian)
+  cross join lateral (
+    select case when left(bagian[1], 4) <> '0000' then
+      to_date(left(bagian[1], 6) || '01', 'YYYYMMDD') + (right(bagian[1], 2)::integer - 1)
+    end as hari
+  ) tanggal_nomor
+  where to_char(hari, 'YYYYMMDD') = bagian[1] and bagian[2]::numeric < 2147483647
   group by 1
   on conflict (hari) do update
     set urut = greatest(penjualan_counter.urut, excluded.urut);
@@ -1194,9 +1222,9 @@ grant insert on table log_aktivitas to authenticated;
 -- HAK EKSEKUSI FUNGSI
 -- ==============================================================================
 
--- Kedua fungsi ini dipanggil di dalam policy RLS. Policy dievaluasi dengan hak
+-- Fungsi ini dipanggil di dalam policy RLS. Policy dievaluasi dengan hak
 -- pengguna yang sedang query, jadi role authenticated WAJIB boleh mengeksekusi
--- keduanya. Fungsi lain di bawah tetap tertutup untuk klien.
+-- fungsi pengecek. Fungsi lain di bawah tetap tertutup untuk klien.
 revoke execute on function public.banggala_saya_aktif() from public, anon, authenticated;
 revoke execute on function public.banggala_is_admin() from public, anon, authenticated;
 grant execute on function public.banggala_saya_aktif() to authenticated;
@@ -1212,7 +1240,7 @@ revoke execute on function public.banggala_siapkan_items(jsonb) from public, ano
 revoke execute on function public.banggala_stok_terpotong(jsonb) from public, anon, authenticated;
 revoke execute on function public.banggala_simpan_log(jsonb, profiles) from public, anon, authenticated;
 revoke execute on function public.catat_ganti_password() from public, anon, authenticated;
-revoke execute on function public.banggala_daftarkan_sesi(text) from public, anon;
+revoke execute on function public.banggala_daftarkan_sesi() from public, anon;
 revoke execute on function public.banggala_handle_new_user() from public, anon, authenticated;
 revoke execute on function public.banggala_set_updated_at() from public, anon, authenticated;
 
@@ -1234,7 +1262,7 @@ grant execute on function public.hapus_mutasi(text, jsonb) to authenticated;
 grant execute on function public.ganti_semua_data(jsonb, jsonb) to authenticated;
 grant execute on function public.migrasi_data_awal(jsonb, jsonb) to authenticated;
 grant execute on function public.catat_ganti_password() to authenticated;
-grant execute on function public.banggala_daftarkan_sesi(text) to authenticated;
+grant execute on function public.banggala_daftarkan_sesi() to authenticated;
 
 -- ==============================================================================
 -- REALTIME

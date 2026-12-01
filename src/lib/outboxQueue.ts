@@ -21,7 +21,7 @@ import {
   ubahPenjualanCloud,
 } from './rpc'
 import { apakahSupabaseAktif, klienDenganToken, supabase, tokenUntukAkun } from './supabase'
-import { ambilSesiPerangkat, sesiCocok } from './sesiPerangkat'
+import { sesiDariToken } from './sesiPerangkat'
 
 const NAMA_DB = 'banggala_outbox_db'
 const VERSI_DB = 1
@@ -237,7 +237,8 @@ export async function abaikanKonflik(id: string): Promise<void> {
     throw new Error('Hanya transaksi dalam konflik yang dapat dibuang.')
   }
   const sesi = await supabase.auth.getSession()
-  if (sesi.error || !tokenUntukAkun(sesi.data.session, data.user.id)) {
+  const token = tokenUntukAkun(sesi.error ? null : sesi.data.session, data.user.id)
+  if (!profil.sesiAktif || sesiDariToken(token) !== profil.sesiAktif) {
     throw new Error('Sesi admin berubah. Coba lagi.')
   }
   await hapusAntrean(id)
@@ -313,16 +314,6 @@ export function adaAntreanTertunda(
   return antrean.some((item) => item.pemilikId === pemilikId && item.status !== 'konflik')
 }
 
-async function sesiMasihSah(pemilikId: string): Promise<boolean> {
-  try {
-    const profil = await ambilProfilCloud(pemilikId)
-    return sesiCocok(profil?.sesiAktif, ambilSesiPerangkat())
-  } catch {
-    // Server belum bisa dihubungi: jangan blokir antrean.
-    return true
-  }
-}
-
 async function kirimAntrean(): Promise<{
   berhasil: number
   tertunda: number
@@ -336,9 +327,13 @@ async function kirimAntrean(): Promise<{
   // Periksa sesi sebelum mengirim: transaksi tertunda tidak boleh terkirim
   // dari akun yang sudah dipakai perangkat lain.
   const sesiAuth = await supabase!.auth.getSession()
-  const idSaya = sesiAuth.error ? null : sesiAuth.data.session?.user.id
-  if (idSaya && !(await sesiMasihSah(idSaya))) {
-    siarkanPeristiwa({ tipe: 'sesi-dicabut' })
+  const sesiAwal = sesiAuth.error ? null : sesiAuth.data.session
+  const sesiId = sesiDariToken(sesiAwal?.access_token)
+  const profil = sesiAwal && sesiId
+    ? await ambilProfilCloud(sesiAwal.user.id, klienDenganToken(sesiAwal.access_token)).catch(() => null)
+    : null
+  if (!profil?.aktif || profil.sesiAktif !== sesiId) {
+    if (profil) siarkanPeristiwa({ tipe: 'sesi-dicabut' })
     const status = await bacaStatusAntrean(true)
     return { berhasil: 0, tertunda: status.tertunda, konflik: status.konflik }
   }
@@ -351,11 +346,11 @@ async function kirimAntrean(): Promise<{
     const antrean = await ambilSemuaAntrean()
 
     for (const item of antrean) {
-      if (!item.pemilikId || item.status === 'konflik') continue
+      if (item.pemilikId !== profil.id || item.status === 'konflik') continue
       if (typeof navigator !== 'undefined' && !navigator.onLine) break
       const sesi = await supabase!.auth.getSession()
       const token = tokenUntukAkun(sesi.error ? null : sesi.data.session, item.pemilikId)
-      if (!token) continue
+      if (!token || sesiDariToken(token) !== sesiId) break
 
       try {
         // Satu entri dapat memakai beberapa request; semuanya harus tetap atas nama pemilik.
@@ -371,6 +366,12 @@ async function kirimAntrean(): Promise<{
 
         if (apakahGalatJaringan(pesan)) {
           await perbaruiAntrean(item)
+          break
+        }
+
+        if (err instanceof GalatRpc && err.kode === 'SESI_DICABUT') {
+          // Sesi digantikan perangkat lain: hentikan pengiriman, antrean tetap utuh.
+          siarkanPeristiwa({ tipe: 'sesi-dicabut' })
           break
         }
 
@@ -419,7 +420,10 @@ async function tulisLog(klien: ReturnType<typeof klienDenganToken>, log?: LogAkt
   }
 }
 
-async function kirimItemKeCloud(item: OutboxItem, klien: ReturnType<typeof klienDenganToken>): Promise<void> {
+export async function kirimItemKeCloud(
+  item: OutboxItem,
+  klien: ReturnType<typeof klienDenganToken>,
+): Promise<void> {
   const p = item.payload as Record<string, unknown>
 
   switch (item.aksi) {
@@ -533,16 +537,7 @@ async function kirimItemKeCloud(item: OutboxItem, klien: ReturnType<typeof klien
     }
 
     default:
-      console.warn('Aksi outbox tidak dikenal:', item.aksi)
+      // Jangan pernah dianggap sukses: pemanggil akan menghapus entri antrean.
+      throw new Error(`Aksi outbox tidak dikenal: ${item.aksi}. Perbarui aplikasi sebelum mencoba lagi.`)
   }
-}
-
-/** Tipe payload penjualan untuk membantu type-safety di DataContext. */
-export interface PayloadPenjualanOutbox {
-  mode: 'insert' | 'update'
-  id: string
-  tanggal: string
-  items: { menuId: string; jumlah: number }[]
-  catatan?: string
-  log?: LogAktivitas
 }
