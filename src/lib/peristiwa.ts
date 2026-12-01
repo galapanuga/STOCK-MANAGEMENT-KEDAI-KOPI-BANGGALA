@@ -15,6 +15,7 @@ export type PeristiwaSinkron =
       kekurangan?: KekuranganStokCloud[]
     }
   | { tipe: 'perlu-sinkron-ulang' }
+  | { tipe: 'sesi-dicabut' }
   | { tipe: 'antrean-berubah' }
 
 type Pendengar = (peristiwa: PeristiwaSinkron) => void

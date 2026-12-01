@@ -12,6 +12,7 @@ import type {
   ItemPenjualan,
   LogAktivitas,
   Menu,
+  MetodeBayar,
   Mutasi,
   MutasiTipe,
   Pengaturan,
@@ -117,6 +118,7 @@ export interface InputMenu {
 export interface InputPenjualan {
   tanggal: string
   items: { menuId: string; jumlah: number }[]
+  metodeBayar?: MetodeBayar
   catatan?: string
 }
 
@@ -725,6 +727,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         nomor,
         tanggal: waktu.toISOString(),
         items: hasil.items,
+        metodeBayar: input.metodeBayar,
         catatan: input.catatan?.trim() || undefined,
         stokTerpotong: hasil.stokTerpotong,
         userId: user?.id ?? 'sistem',
@@ -743,6 +746,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         id,
         tanggal: penjualan.tanggal,
         items: input.items.filter((it) => it.jumlah > 0),
+        metodeBayar: penjualan.metodeBayar,
         catatan: penjualan.catatan,
         log,
       })
@@ -793,6 +797,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         ...lama,
         tanggal: waktu.toISOString(),
         items: hasil.items,
+        metodeBayar: input.metodeBayar ?? lama.metodeBayar,
         catatan: input.catatan?.trim() || undefined,
         stokTerpotong: hasil.stokTerpotong,
       }
@@ -807,6 +812,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         id,
         tanggal: penjualan.tanggal,
         items: input.items.filter((it) => it.jumlah > 0),
+        metodeBayar: penjualan.metodeBayar,
         catatan: penjualan.catatan,
         log,
       })

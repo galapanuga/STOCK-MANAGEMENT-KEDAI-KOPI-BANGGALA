@@ -139,6 +139,10 @@ export function normalisasiDB(db: Partial<DB>): DB {
       p as typeof p & { omzet?: unknown; hpp?: unknown; laba?: unknown }
     return {
       ...tanpaNilaiUang,
+      metodeBayar:
+        p.metodeBayar === 'tunai' || p.metodeBayar === 'qris'
+          ? p.metodeBayar
+          : undefined,
       items: (p.items ?? []).map((it) => {
         const { harga: _hargaLama, hppSatuan: _hppLama, ...item } =
           it as typeof it & { harga?: unknown; hppSatuan?: unknown }
@@ -204,6 +208,7 @@ export function bacaBackup(data: unknown): DB {
       backup.menu?.some((m) => !Array.isArray(m.resep) ||
         m.resep.some((r) => !r || typeof r.bahanId !== 'string' || !Number.isFinite(r.jumlah) || r.jumlah <= 0)) ||
       backup.penjualan?.some((sale) => !Array.isArray(sale.items) || !sale.items.length ||
+        (sale.metodeBayar != null && sale.metodeBayar !== 'tunai' && sale.metodeBayar !== 'qris') ||
         sale.items.some((it) => !it || typeof it.menuId !== 'string' ||
           (backup.version === DB_VERSION && typeof it.nama !== 'string') ||
           !Number.isInteger(it.jumlah) || it.jumlah <= 0))) {

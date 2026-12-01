@@ -22,6 +22,8 @@ dan `VITE_SUPABASE_ANON_KEY`.
    lewat `useData`, memvalidasi input, dan menyusun perubahan optimistis.
    [`AuthContext.tsx`](../src/context/AuthContext.tsx) memegang sesi, profil,
    snapshot `DB`, penyimpanan cache, dan langganan Realtime.
+   [`sesiPerangkat.ts`](../src/lib/sesiPerangkat.ts) menyimpan penanda sesi
+   perangkat dan waktu aktivitas terakhir.
 3. `src/lib/` berisi aturan stok dan resep, penyimpanan, sinkronisasi, serta
    klien Supabase. [`schema.sql`](../supabase/schema.sql) mendefinisikan aturan
    database; [`admin-pengguna`](../supabase/functions/admin-pengguna/index.ts)
@@ -33,8 +35,8 @@ dan `VITE_SUPABASE_ANON_KEY`.
 | --- | --- | --- |
 | `Bahan`, `Mutasi` | `bahan`, `mutasi` | Saldo dihitung dari total masuk dikurangi keluar oleh `hitungStok`; tidak ada kolom saldo di `bahan`. Riwayat lama masih memengaruhi stok saat ini. |
 | `Menu`, `ResepItem` | `menu`, resep di kolom JSON | Kuantitas resep berlaku per porsi dan memakai satuan bahan. Menu tanpa resep tetap bisa dijual. |
-| `Penjualan`, `ItemPenjualan` | `penjualan`, item di kolom JSON; nomor dari `penjualan_counter` | Item menyimpan nama menu saat transaksi dibuat. Mutasi otomatis terhubung lewat `penjualanId`/`penjualan_id`. Koreksi mutasi tersebut lewat penjualan. |
-| `User` | Supabase Auth dan `profiles` | `passwordHash` dan `salt` hanya untuk akun lokal. Pengelolaan akun cloud memakai `edgeAdmin.ts` dan Edge Function. |
+| `Penjualan`, `ItemPenjualan` | `penjualan`, item di kolom JSON; nomor dari `penjualan_counter` | Item menyimpan nama menu saat transaksi dibuat. `metodeBayar`/`metode_bayar` hanya menandai Tunai atau QRIS, tanpa nominal; transaksi lama boleh kosong. Mutasi otomatis terhubung lewat `penjualanId`/`penjualan_id`. Koreksi mutasi tersebut lewat penjualan. |
+| `User` | Supabase Auth dan `profiles` | `passwordHash` dan `salt` hanya untuk akun lokal. `sesiAktif`/`sesi_aktif` menandai sesi perangkat cloud yang terakhir login. Pengelolaan akun cloud memakai `edgeAdmin.ts` dan Edge Function. |
 | `Pengaturan`, `LogAktivitas` | `pengaturan`, `log_aktivitas` | Pengaturan kedai memakai baris `utama`. Snapshot cloud membaca maksimal 200 log terbaru. |
 
 [`cloudDb.ts`](../src/lib/cloudDb.ts) memetakan baris PostgreSQL ke tipe
@@ -53,7 +55,9 @@ penjualan menghapus mutasi terkait melalui `ON DELETE CASCADE`.
    melaporkan gagal simpan sebelum `setDb` memperbarui tampilan. Di mode lokal
    fungsi tersebut langsung kembali; perubahan state kemudian disimpan ke cache.
 2. **Kirim dengan identitas pemilik.** `prosesAntreanOutbox` menggunakan
-   `pemilikId` dan token sesi akun yang cocok. `kirimItemKeCloud` memakai
+   `pemilikId` dan token sesi akun yang cocok. Sebelum mengirim, penanda
+   `sesi_aktif` dibandingkan dengan sesi perangkat lokal; perangkat yang sudah
+   digantikan berhenti dan diminta login lagi. `kirimItemKeCloud` memakai
    [`rpc.ts`](../src/lib/rpc.ts) untuk transaksi stok dan `cloudDb.ts` untuk
    data master. Satu entri bisa memicu beberapa permintaan (misalnya bahan
    baru dengan mutasi stok awal), jadi jangan anggap semuanya satu transaksi.
@@ -126,6 +130,8 @@ notifikasi versi diurus oleh
 | Antrean transaksi ditulis sebelum UI berubah | Pesan berhasil tidak boleh tampil jika perubahan belum masuk antrean perangkat. Penerimaan server diperiksa terpisah. |
 | Antrean terikat akun pembuat | Pergantian sif tidak boleh mengubah identitas pengirim atau membuat antrean kasir lama memblokir refresh kasir baru. |
 | Snapshot dijaga dengan sesi dan revisi | Respons yang terlambat tidak boleh mengganti perubahan lokal yang lebih baru atau dipakai setelah akun berganti. |
+| Login terakhir menggantikan sesi perangkat | Satu akun cloud hanya dipakai satu perangkat. Perangkat lama menolak melanjutkan setelah `sesi_aktif` berubah; perangkat offline baru mengetahuinya saat mencoba mengirim antrean. |
+| Logout otomatis setelah 15 menit diam | Perangkat kasir yang ditinggal tidak tetap terbuka. Waktu aktivitas disimpan di `localStorage` agar berlaku juga setelah aplikasi ditutup. |
 | Migrasi awal berbeda dari restore | `migrasi_data_awal` memeriksa cloud kosong di bawah kunci database. `ganti_semua_data` dipakai untuk penggantian yang disengaja. |
 | Cache rusak tidak dibuat ulang otomatis | Kerusakan cache dan pemasangan pertama membutuhkan respons berbeda; data lama mungkin masih bisa dipulihkan. |
 | Profil admin diubah di database sebelum Auth | Pengecekan minimal satu admin aktif perlu berjalan dengan perubahan profil yang dikunci; status login Auth adalah langkah terpisah yang bisa dicoba lagi. |

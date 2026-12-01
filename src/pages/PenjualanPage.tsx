@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useData, type InputPenjualan } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
-import type { Penjualan } from '../types'
+import type { MetodeBayar, Penjualan } from '../types'
 import {
   IconEdit,
   IconMinus,
@@ -249,13 +249,14 @@ export function PenjualanPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="table-banggala min-w-[980px]">
+              <table className="table-banggala min-w-[1040px]">
                 <thead>
                   <tr>
                     <th>Waktu</th>
                     <th>Nomor</th>
                     <th>Menu</th>
                     <th className="text-right">Item</th>
+                    <th>Bayar</th>
                     <th>Stok</th>
                     <th>Catatan</th>
                     <th>Oleh</th>
@@ -283,6 +284,21 @@ export function PenjualanPage() {
                       </td>
                       <td className="text-right text-sm font-semibold whitespace-nowrap text-ink">
                         {formatAngka(totalItem(p.items))}
+                      </td>
+                      <td>
+                        {p.metodeBayar ? (
+                          <span
+                            className={`badge ${
+                              p.metodeBayar === 'tunai'
+                                ? 'bg-sand text-coffee'
+                                : 'bg-latte/60 text-coffee'
+                            }`}
+                          >
+                            {p.metodeBayar === 'tunai' ? 'Tunai' : 'QRIS'}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted">—</span>
+                        )}
                       </td>
                       <td>
                         <span
@@ -426,6 +442,7 @@ function PenjualanModal({
   const { db, stok, bahanMap, menuMap } = useData()
   const [tanggal, setTanggal] = useState(sekarangInput())
   const [catatan, setCatatan] = useState('')
+  const [metodeBayar, setMetodeBayar] = useState<MetodeBayar | ''>('')
   const [baris, setBaris] = useState<BarisItem[]>([])
   const [pilihan, setPilihan] = useState('')
   const [galat, setGalat] = useState('')
@@ -448,6 +465,7 @@ function PenjualanModal({
     if (penjualan) {
       setTanggal(keWaktuInput(penjualan.tanggal))
       setCatatan(penjualan.catatan ?? '')
+      setMetodeBayar(penjualan.metodeBayar ?? '')
       setBaris(
         penjualan.items.map((it) => ({
           menuId: it.menuId,
@@ -457,6 +475,7 @@ function PenjualanModal({
     } else {
       setTanggal(sekarangInput())
       setCatatan('')
+      setMetodeBayar('')
       setBaris([])
     }
     setPilihan('')
@@ -524,6 +543,9 @@ function PenjualanModal({
     if (itemsAngka.length === 0) {
       return setGalat('Tambahkan minimal satu menu dengan jumlah lebih dari 0.')
     }
+    if (!penjualan && !metodeBayar) {
+      return setGalat('Pilih metode pembayaran: Tunai atau QRIS.')
+    }
     const waktu = new Date(tanggal)
     if (Number.isNaN(waktu.getTime())) {
       return setGalat('Tanggal penjualan tidak valid.')
@@ -544,6 +566,7 @@ function PenjualanModal({
       await onSimpan({
         tanggal: waktu.toISOString(),
         items: itemsAngka,
+        metodeBayar: metodeBayar || undefined,
         catatan,
       })
     } catch (error) {
@@ -607,6 +630,31 @@ function PenjualanModal({
               placeholder="mis. Dine-in meja 3 / GrabFood"
             />
           </Field>
+        </div>
+
+        <div>
+          <p className="label">Metode Pembayaran</p>
+          <div
+            role="group"
+            aria-label="Metode pembayaran"
+            className="grid grid-cols-2 gap-2 rounded-xl bg-sand/60 p-1.5"
+          >
+            {(['tunai', 'qris'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={metodeBayar === m}
+                onClick={() => setMetodeBayar(m)}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                  metodeBayar === m
+                    ? 'bg-white text-coffee shadow-sm'
+                    : 'text-muted hover:text-coffee'
+                }`}
+              >
+                {m === 'tunai' ? 'Tunai' : 'QRIS'}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="rounded-xl border border-line">

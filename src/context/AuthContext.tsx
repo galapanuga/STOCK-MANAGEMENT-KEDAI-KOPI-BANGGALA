@@ -34,11 +34,23 @@ import {
   type PenjualanRow,
   type ProfilRow,
 } from '../lib/cloudDb'
-import { ambilProfilCloud, catatGantiPasswordCloud } from '../lib/rpc'
+import { ambilProfilCloud, catatGantiPasswordCloud, daftarkanSesiCloud } from '../lib/rpc'
 import { langgananPeristiwaSinkron } from '../lib/peristiwa'
 import { sinkronkanAwal, terapkanSnapshot } from '../lib/sinkron'
 import { inisialisasiDB } from '../lib/seed'
 import { simpanDB } from '../lib/storage'
+import {
+  BATAS_DIAM_MS,
+  ambilSesiPerangkat,
+  buatSesiPerangkat,
+  catatAktivitas,
+  hapusAktivitas,
+  hapusSesiPerangkat,
+  menungguTerlaluLama,
+  sesiCocok,
+  simpanSesiPerangkat,
+  terakhirAktivitas,
+} from '../lib/sesiPerangkat'
 import {
   apakahSupabaseAktif,
   emailDariUsername,
@@ -52,6 +64,7 @@ interface AuthContextValue {
   siap: boolean
   modeOnline: boolean
   galatCache: string | null
+  pesanKeluar: string | null
   sinkronUlang: () => Promise<void>
   login: (username: string, password: string) => Promise<void>
   logout: () => void
@@ -118,8 +131,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
   const [galatInit, setGalatInit] = useState<string | null>(null)
   const [galatCache, setGalatCache] = useState<string | null>(null)
+  const [pesanKeluar, setPesanKeluar] = useState<string | null>(null)
   const dbAwalSiap = useRef(false)
   const sinkronBerjalan = useRef<Promise<void> | null>(null)
+  // Mencegah proses startup memulihkan profil setelah logout otomatis.
+  const sesiDiakhiri = useRef(false)
   const sinkronUlang = useCallback(() => {
     if (!dbAwalSiap.current) return Promise.resolve()
     if (sinkronBerjalan.current) return sinkronBerjalan.current
@@ -143,6 +159,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return proses
   }, [setDb])
 
+  const keluar = useCallback(
+    (otomatis: boolean, pesan: string | null = null) => {
+      sesiDiakhiri.current = true
+      hapusAktivitas()
+      hapusSesiPerangkat()
+      setPesanKeluar(pesan)
+      if (apakahSupabaseAktif) {
+        sinkronBerjalan.current = null
+        // Logout otomatis harus tetap berhasil saat offline: cukup hapus sesi
+        // lokal, tanpa menunggu permintaan ke server.
+        supabase
+          ?.auth.signOut(otomatis ? { scope: 'local' } : undefined)
+          .catch(console.error)
+        setProfil(null)
+        simpanCacheProfil(null)
+        return
+      }
+      hapusSesi()
+      setUserId(null)
+    },
+    [],
+  )
+
+  const logout = useCallback(() => keluar(false), [keluar])
+
   // ----------------------------------------------------------------------------
   // 1. Startup: cache lokal dulu, lalu sesi & snapshot cloud
   // ----------------------------------------------------------------------------
@@ -164,7 +205,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         // --- Mode online ---
         const cache = bacaCacheProfil()
-        if (cache) setProfil(cache)
+        // Sesi yang sudah terlalu lama diam tidak dipulihkan dari cache agar
+        // proses startup tidak menimpa logout otomatis.
+        const cacheBerlaku = cache && !menungguTerlaluLama() ? cache : null
+        const pulihkanCache = () => {
+          if (cacheBerlaku && !sesiDiakhiri.current) setProfil(cacheBerlaku)
+        }
+        pulihkanCache()
 
         const { data: sesi, error: errorSesi } = await supabase!.auth.getSession()
         if (!aktif) return
@@ -178,7 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!sesi.session && (!sedangOnline || galatJaringanSesi)) {
           // Offline (atau jaringan gagal): access token bisa saja kedaluwarsa,
           // tetapi profil cache tetap dipakai agar kasir masih bisa mencatat.
-          if (cache) setProfil(cache)
+          pulihkanCache()
         } else if (!sesi.session) {
           setProfil(null)
           simpanCacheProfil(null)
@@ -186,7 +233,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           try {
             const profilCloud = await ambilProfilCloud(sesi.session.user.id)
             if (!aktif) return
-            if (profilCloud && profilCloud.aktif) {
+            if (sesiDiakhiri.current) {
+              // Logout otomatis sudah berjalan selama profil cloud dimuat.
+              await supabase!.auth.signOut()
+            } else if (profilCloud && profilCloud.aktif && !sesiCocok(profilCloud.sesiAktif)) {
+              // Sesi akun ini sudah dipakai perangkat lain.
+              await supabase!.auth.signOut()
+              keluar(true, 'Sesi di perangkat ini sudah tidak berlaku. Silakan masuk lagi.')
+            } else if (profilCloud && profilCloud.aktif) {
               setProfil(profilCloud)
               simpanCacheProfil(profilCloud)
               setDb((prev) => (prev ? gabungProfilKeDb(prev, profilCloud) : prev))
@@ -199,7 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           } catch (error) {
             // Offline / server tidak terjangkau: tetap pakai cache.
             console.warn('[Banggala Stock] Profil cloud tidak dapat dimuat:', error)
-            if (cache) setProfil(cache)
+            pulihkanCache()
           }
         }
 
@@ -208,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Sinkronisasi background: outbox dulu, baru snapshot cloud.
         if (
           sesi.session &&
+          !sesiDiakhiri.current &&
           typeof navigator !== 'undefined' &&
           navigator.onLine
         ) {
@@ -230,7 +285,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       dbAwalSiap.current = false
       sinkronBerjalan.current = null
     }
-  }, [setDb, sinkronUlang])
+  }, [keluar, setDb, sinkronUlang])
 
   // ----------------------------------------------------------------------------
   // 2. Persist snapshot ke localStorage (cache offline)
@@ -395,6 +450,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const item = mapProfilFromRow(payload.new as ProfilRow)
             setDb((prev) => (prev ? gabungProfilKeDb(prev, item) : prev))
             if (item.id === profil.id) {
+              if (!sesiCocok(item.sesiAktif)) {
+                keluar(true, 'Akun ini baru saja masuk di perangkat lain. Sesi di perangkat ini diakhiri.')
+                return
+              }
               setProfil(item)
               simpanCacheProfil(item)
               if (!item.aktif) {
@@ -429,7 +488,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       supabase?.removeChannel(channel)
     }
-  }, [profil?.id, profil?.aktif])
+  }, [keluar, profil?.id, profil?.aktif])
 
   // ----------------------------------------------------------------------------
   // 4. Sesi Auth berubah (login/logout/refresh)
@@ -491,6 +550,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!profil?.id) return undefined
     return langgananPeristiwaSinkron((peristiwa) => {
+      if (peristiwa.tipe === 'sesi-dicabut') {
+        keluar(true, 'Akun ini dipakai di perangkat lain. Sesi di perangkat ini diakhiri.')
+        return
+      }
       if (peristiwa.tipe !== 'perlu-sinkron-ulang') return
       if (!apakahSupabaseAktif) return
       if (typeof navigator !== 'undefined' && !navigator.onLine) return
@@ -499,10 +562,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.warn('[Banggala Stock] Sinkron ulang gagal:', error)
         })
     })
-  }, [profil?.id, sinkronUlang])
+  }, [keluar, profil?.id, sinkronUlang])
 
   // ----------------------------------------------------------------------------
-  // 6. Aksi autentikasi
+  // 6. Identitas pengguna
   // ----------------------------------------------------------------------------
   const user = useMemo(() => {
     if (apakahSupabaseAktif) return profil
@@ -510,6 +573,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return db.users.find((u) => u.id === userId && u.aktif) ?? null
   }, [db, userId, profil])
 
+  // ----------------------------------------------------------------------------
+  // 7. Logout otomatis setelah 15 menit tanpa aktivitas
+  // ----------------------------------------------------------------------------
+  useEffect(() => {
+    if (!user) return undefined
+    if (terakhirAktivitas() === null) catatAktivitas()
+
+    const periksa = () => {
+      if (menungguTerlaluLama()) {
+        keluar(
+          true,
+          `Sesi berakhir karena tidak ada aktivitas selama ${BATAS_DIAM_MS / 60_000} menit. Silakan masuk lagi.`,
+        )
+      }
+    }
+    periksa()
+
+    const aktivitas = () => catatAktivitas()
+    const saatTerlihat = () => {
+      if (document.visibilityState === 'visible') periksa()
+    }
+    const timer = window.setInterval(periksa, 15_000)
+    window.addEventListener('pointerdown', aktivitas, { passive: true })
+    window.addEventListener('keydown', aktivitas)
+    window.addEventListener('wheel', aktivitas, { passive: true })
+    window.addEventListener('touchmove', aktivitas, { passive: true })
+    document.addEventListener('visibilitychange', saatTerlihat)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('pointerdown', aktivitas)
+      window.removeEventListener('keydown', aktivitas)
+      window.removeEventListener('wheel', aktivitas)
+      window.removeEventListener('touchmove', aktivitas)
+      document.removeEventListener('visibilitychange', saatTerlihat)
+    }
+  }, [keluar, user])
+
+  // ----------------------------------------------------------------------------
+  // 8. Aksi autentikasi
+  // ----------------------------------------------------------------------------
   const login = useCallback(
     async (username: string, password: string) => {
       const bersih = username.trim().toLowerCase()
@@ -547,9 +650,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw new Error('Akun ini sedang dinonaktifkan.')
         }
 
-        setProfil(profilCloud)
-        simpanCacheProfil(profilCloud)
-        setDb((prev) => (prev ? gabungProfilKeDb(prev, profilCloud) : prev))
+        // Login terakhir berlaku: daftarkan perangkat ini sebagai sesi aktif.
+        const sesiPerangkat = buatSesiPerangkat()
+        try {
+          await daftarkanSesiCloud(sesiPerangkat)
+        } catch (error) {
+          console.warn('[Banggala Stock] Sesi perangkat tidak dapat didaftarkan:', error)
+          await supabase!.auth.signOut()
+          throw new Error('Gagal menyiapkan sesi perangkat. Periksa koneksi lalu coba lagi.')
+        }
+        simpanSesiPerangkat(sesiPerangkat)
+        const profilAktif = { ...profilCloud, sesiAktif: sesiPerangkat }
+
+        sesiDiakhiri.current = false
+        hapusAktivitas()
+        catatAktivitas()
+        setPesanKeluar(null)
+        setProfil(profilAktif)
+        simpanCacheProfil(profilAktif)
+        setDb((prev) => (prev ? gabungProfilKeDb(prev, profilAktif) : prev))
 
         sinkronBerjalan.current = null
         sinkronUlang().catch(console.error)
@@ -568,22 +687,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!cocok) throw new Error('Username atau password salah.')
 
       simpanSesi(akun.id)
+      sesiDiakhiri.current = false
+      hapusAktivitas()
+      catatAktivitas()
+      setPesanKeluar(null)
       setUserId(akun.id)
     },
     [db, setDb, sinkronUlang],
   )
-
-  const logout = useCallback(() => {
-    if (apakahSupabaseAktif) {
-      sinkronBerjalan.current = null
-      supabase?.auth.signOut().catch(console.error)
-      setProfil(null)
-      simpanCacheProfil(null)
-      return
-    }
-    hapusSesi()
-    setUserId(null)
-  }, [])
 
   const gantiPassword = useCallback(
     async (id: string, passwordBaru: string) => {
@@ -657,12 +768,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       siap,
       modeOnline: apakahSupabaseAktif,
       galatCache,
+      pesanKeluar,
       sinkronUlang,
       login,
       logout,
       gantiPassword,
     }),
-    [db, user, siap, galatCache, sinkronUlang, login, logout, gantiPassword],
+    [db, user, siap, galatCache, pesanKeluar, sinkronUlang, login, logout, gantiPassword],
   )
 
   if (!siap) {

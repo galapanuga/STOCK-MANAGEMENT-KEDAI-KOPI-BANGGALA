@@ -1,6 +1,7 @@
 import type {
   Bahan,
   Menu,
+  MetodeBayar,
   Mutasi,
   Pengaturan,
   Penjualan,
@@ -680,6 +681,7 @@ export function daftarPenjualanAwal(user: User): {
     hariLalu: number
     jam: number
     menit: number
+    metodeBayar: MetodeBayar
     catatan?: string
     items: { menuId: string; jumlah: number }[]
   }
@@ -690,6 +692,7 @@ export function daftarPenjualanAwal(user: User): {
       hariLalu: 0,
       jam: 10,
       menit: 25,
+      metodeBayar: 'tunai',
       catatan: 'Dine-in meja 3',
       items: [
         { menuId: 'mnu_kopisusugaoel', jumlah: 2 },
@@ -702,6 +705,7 @@ export function daftarPenjualanAwal(user: User): {
       hariLalu: 0,
       jam: 14,
       menit: 10,
+      metodeBayar: 'qris',
       catatan: 'Takeaway GrabFood',
       items: [
         { menuId: 'mnu_kopisusukedai', jumlah: 2 },
@@ -714,6 +718,7 @@ export function daftarPenjualanAwal(user: User): {
       hariLalu: 1,
       jam: 16,
       menit: 45,
+      metodeBayar: 'qris',
       catatan: 'Dine-in area outdoor',
       items: [
         { menuId: 'mnu_kopisusugaoel', jumlah: 3 },
@@ -746,6 +751,7 @@ export function daftarPenjualanAwal(user: User): {
       nomor: s.nomor,
       tanggal,
       items,
+      metodeBayar: s.metodeBayar,
       catatan: s.catatan,
       stokTerpotong: true,
       userId: user.id,

@@ -27,7 +27,7 @@ npm run dev
 
 | Yang mau diubah atau diperiksa | Mulai dari | Lanjutkan bila menyentuh data |
 | --- | --- | --- |
-| Login, sesi, peran, ganti password sendiri | [`LoginPage`](../src/pages/LoginPage.tsx), [`ProtectedRoute`](../src/components/ProtectedRoute.tsx), [`AuthContext`](../src/context/AuthContext.tsx) | [`auth.ts`](../src/lib/auth.ts) untuk lokal; [`supabase.ts`](../src/lib/supabase.ts) dan `profiles` untuk cloud |
+| Login, sesi, peran, ganti password sendiri | [`LoginPage`](../src/pages/LoginPage.tsx), [`ProtectedRoute`](../src/components/ProtectedRoute.tsx), [`AuthContext`](../src/context/AuthContext.tsx) | [`auth.ts`](../src/lib/auth.ts) untuk lokal; [`sesiPerangkat.ts`](../src/lib/sesiPerangkat.ts) untuk logout otomatis dan sesi perangkat; [`supabase.ts`](../src/lib/supabase.ts) dan `profiles` untuk cloud |
 | Daftar, tambah, ubah status, atau reset password pengguna | [`PenggunaPage`](../src/pages/PenggunaPage.tsx), [`DataContext`](../src/context/DataContext.tsx) | [`edgeAdmin.ts`](../src/lib/edgeAdmin.ts) → [`admin-pengguna`](../supabase/functions/admin-pengguna/index.ts) → Auth Admin atau RPC profil |
 | Katalog bahan, stok minimum, satuan, atau resep | [`BahanPage`](../src/pages/BahanPage.tsx), [`MenuPage`](../src/pages/MenuPage.tsx) | `DataContext`, [`menu.ts`](../src/lib/menu.ts), [`cloudDb.ts`](../src/lib/cloudDb.ts) dan [`schema.sql`](../supabase/schema.sql) |
 | Catat, ubah, hapus, atau koreksi transaksi | [`PenjualanPage`](../src/pages/PenjualanPage.tsx), [`MutasiPage`](../src/pages/MutasiPage.tsx) | `DataContext` → [`outboxQueue.ts`](../src/lib/outboxQueue.ts) → [`rpc.ts`](../src/lib/rpc.ts) → RPC di `schema.sql`; ID klien dibuat di [`id.ts`](../src/lib/id.ts) |
@@ -120,7 +120,8 @@ sesuai dengan perilaku aplikasi.
 dijalankan `npm test`. Gunakan `cek` untuk kondisi, `sama` untuk nilai
 eksak, dan `dekat` untuk perbandingan numerik dengan toleransi. Cakupannya
 meliputi seed, stok/resep, status WIB, pembacaan backup lama, kegagalan cache,
-penulisan antrean yang dibatalkan, kepemilikan antrean, dan snapshot usang.
+penulisan antrean yang dibatalkan, kepemilikan antrean, penanda sesi perangkat,
+batas diam, dan snapshot usang.
 Cek penyimpanan browser menggunakan stub; skrip ini tidak membuktikan
 perilaku Realtime, RLS, service worker, atau Edge Function yang sudah dideploy.
 
@@ -128,6 +129,7 @@ perilaku Realtime, RLS, service worker, atau Edge Function yang sudah dideploy.
 | --- | --- |
 | Stok, transaksi, atau resep | Uji resep biasa, menu tanpa resep, stok pas/kurang, serta koreksi/hapus sebagai admin. Bandingkan saldo dan riwayat pada perangkat kedua. |
 | Sinkronisasi | Putuskan jaringan, simpan, sambungkan kembali, dan cek bahwa satu transaksi masuk satu kali. Uji pergantian akun saat tertunda, konflik stok, serta refresh yang bertabrakan dengan perubahan baru. |
+| Login, sesi, atau perangkat | Uji logout otomatis setelah batas diam, termasuk saat aplikasi ditutup lalu dibuka lagi. Masuk dengan akun yang sama di perangkat kedua, lalu pastikan perangkat pertama keluar dan antreannya tidak terkirim sebelum login ulang. |
 | Akun, role, RLS, atau Edge Function | Jalankan `deno check supabase/functions/admin-pengguna/index.ts` jika fungsi berubah. Di staging uji staf dan admin, status nonaktif/sesi lama, serta perubahan dua admin yang berjalan bersamaan. |
 | Backup dan SQL | Uji backup lama/baru, file tidak valid, migrasi ke cloud kosong lalu percobaan ulang, dan pemulihan yang disengaja. Jalankan di staging dengan data uji. |
 | PWA, tema, atau navigasi | Uji build pratinjau di browser: pemasangan, buka ulang offline, pemberitahuan versi baru, pilihan tema, serta fokus/navigasi keyboard jika terkait. |

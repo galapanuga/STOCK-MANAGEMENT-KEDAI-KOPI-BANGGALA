@@ -1,4 +1,4 @@
-import type { ItemPenjualan, LogAktivitas, Mutasi, Penjualan } from '../types'
+import type { ItemPenjualan, LogAktivitas, MetodeBayar, Mutasi, Penjualan } from '../types'
 import {
   mapLogToRow,
   mapMutasiFromRow,
@@ -124,6 +124,7 @@ export async function catatPenjualanCloud(klien: ReturnType<typeof pastikanKlien
   id: string
   tanggal: string
   items: { menuId: string; jumlah: number }[]
+  metodeBayar?: MetodeBayar
   catatan?: string
   log?: LogAktivitas
 }): Promise<HasilPenjualanCloud> {
@@ -131,6 +132,7 @@ export async function catatPenjualanCloud(klien: ReturnType<typeof pastikanKlien
     p_id: input.id,
     p_tanggal: input.tanggal,
     p_items: input.items,
+    p_metode_bayar: input.metodeBayar ?? null,
     p_catatan: input.catatan ?? null,
     p_log: barisLog(input.log),
   })
@@ -142,6 +144,7 @@ export async function ubahPenjualanCloud(klien: ReturnType<typeof pastikanKlien>
   id: string
   tanggal: string
   items: { menuId: string; jumlah: number }[]
+  metodeBayar?: MetodeBayar
   catatan?: string
   log?: LogAktivitas
 }): Promise<HasilPenjualanCloud> {
@@ -149,6 +152,7 @@ export async function ubahPenjualanCloud(klien: ReturnType<typeof pastikanKlien>
     p_id: input.id,
     p_tanggal: input.tanggal,
     p_items: input.items,
+    p_metode_bayar: input.metodeBayar ?? null,
     p_catatan: input.catatan ?? null,
     p_log: barisLog(input.log),
   })
@@ -230,7 +234,7 @@ export async function ambilProfilCloud(id: string) {
   const klien = pastikanKlien()
   const { data, error } = await klien
     .from('profiles')
-    .select('id, username, nama, role, aktif, created_at, updated_at, password_changed_at')
+    .select('id, username, nama, role, aktif, created_at, updated_at, password_changed_at, sesi_aktif')
     .eq('id', id)
     .maybeSingle()
   if (error) throw galatDari(error)
@@ -248,6 +252,17 @@ export async function ambilProfilSendiri() {
 export async function catatGantiPasswordCloud(): Promise<void> {
   const klien = pastikanKlien()
   const { error } = await klien.rpc('catat_ganti_password')
+  if (error) throw galatDari(error)
+}
+
+/**
+ * Daftarkan sesi perangkat ini sebagai sesi aktif akun. Login terakhir
+ * menggantikan sesi sebelumnya; perangkat lama menolak melanjutkan setelah
+ * melihat `sesi_aktif` berubah.
+ */
+export async function daftarkanSesiCloud(sesi: string): Promise<void> {
+  const klien = pastikanKlien()
+  const { error } = await klien.rpc('banggala_daftarkan_sesi', { p_sesi: sesi })
   if (error) throw galatDari(error)
 }
 

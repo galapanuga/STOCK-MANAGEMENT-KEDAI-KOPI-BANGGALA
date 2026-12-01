@@ -10,7 +10,7 @@ import {
 } from '../components/Icons'
 
 export function LoginPage() {
-  const { login, user, db, modeOnline } = useAuth()
+  const { login, user, db, modeOnline, pesanKeluar } = useAuth()
   const navigate = useNavigate()
   const lokasi = useLocation()
   const dari = (lokasi.state as { dari?: string } | null)?.dari ?? '/'
@@ -150,6 +150,16 @@ export function LoginPage() {
               Masuk dengan akun kedai untuk mulai mencatat stok dan penjualan.
             </p>
           </div>
+
+          {pesanKeluar && (
+            <div
+              className="mb-4 flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-3 text-xs leading-relaxed text-warning-strong"
+              role="status"
+            >
+              <IconAlert className="mt-0.5 size-4 shrink-0" />
+              <span>{pesanKeluar}</span>
+            </div>
+          )}
 
           {galat && (
             <div

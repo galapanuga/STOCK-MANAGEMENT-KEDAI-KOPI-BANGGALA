@@ -5,6 +5,7 @@ import type {
   JamOperasional,
   LogAktivitas,
   Menu,
+  MetodeBayar,
   Mutasi,
   MutasiTipe,
   Pengaturan,
@@ -30,6 +31,7 @@ export interface ProfilRow {
   created_at: string
   updated_at?: string
   password_changed_at: string | null
+  sesi_aktif?: string | null
 }
 
 export interface PengaturanRow {
@@ -96,6 +98,7 @@ export interface PenjualanRow {
   nomor: string
   tanggal: string
   items: ItemPenjualan[]
+  metode_bayar: MetodeBayar | null
   catatan: string | null
   stok_terpotong: boolean
   user_id: string
@@ -127,6 +130,7 @@ export function mapProfilFromRow(r: ProfilRow): User {
     aktif: Boolean(r.aktif),
     createdAt: r.created_at,
     passwordChangedAt: r.password_changed_at ?? undefined,
+    sesiAktif: r.sesi_aktif ?? undefined,
   }
 }
 
@@ -261,6 +265,7 @@ export function mapPenjualanFromRow(r: PenjualanRow): Penjualan {
     nomor: r.nomor,
     tanggal: r.tanggal,
     items: Array.isArray(r.items) ? r.items : [],
+    metodeBayar: r.metode_bayar ?? undefined,
     catatan: r.catatan ?? undefined,
     stokTerpotong: Boolean(r.stok_terpotong),
     userId: r.user_id,
@@ -275,6 +280,7 @@ export function mapPenjualanToRow(p: Penjualan): PenjualanRow {
     nomor: p.nomor,
     tanggal: p.tanggal,
     items: p.items,
+    metode_bayar: p.metodeBayar ?? null,
     catatan: p.catatan ?? null,
     stok_terpotong: p.stokTerpotong,
     user_id: p.userId,
@@ -366,7 +372,7 @@ export async function muatDBSupabase(klien = supabase): Promise<DB | null> {
     klien.from('pengaturan').select('*').limit(1).maybeSingle(),
     klien
       .from('profiles')
-      .select('id, username, nama, role, aktif, created_at, updated_at, password_changed_at')
+      .select('id, username, nama, role, aktif, created_at, updated_at, password_changed_at, sesi_aktif')
       .order('created_at', { ascending: true }),
     klien.from('bahan').select('*').order('nama', { ascending: true }),
     klien.from('menu').select('*').order('nama', { ascending: true }),

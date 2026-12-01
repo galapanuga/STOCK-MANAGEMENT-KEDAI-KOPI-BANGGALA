@@ -13,19 +13,22 @@ masuk dengan **username** akun Anda.
 ### Catat penjualan
 
 1. Buka **Penjualan → Catat Penjualan**. Periksa **Tanggal & Waktu**.
-2. Pilih menu, klik **Tambah Menu**, lalu isi jumlahnya. Ulangi untuk setiap
+2. Pilih **Metode Pembayaran: Tunai** atau **QRIS**. Transaksi baru tidak dapat
+   disimpan sebelum salah satu dipilih.
+3. Pilih menu, klik **Tambah Menu**, lalu isi jumlahnya. Ulangi untuk setiap
    menu dalam pesanan dan tambahkan **Catatan** jika perlu.
-3. Periksa kebutuhan bahan, lalu klik **Simpan penjualan**. Penjualan memotong
+4. Periksa kebutuhan bahan, lalu klik **Simpan penjualan**. Penjualan memotong
    stok sesuai resep. Item yang dijual tanpa resep tetap tercatat, tetapi
    tidak memotong stok.
-4. Pastikan penjualan muncul di riwayat. Di mode cloud, periksa juga antrean
-   dan konflik. Nomor yang tampil sebelum sinkronisasi bisa berbeda dari nomor
-   final yang ditetapkan server.
+5. Pastikan penjualan muncul di riwayat, termasuk kolom **Bayar**. Di mode
+   cloud, periksa juga antrean dan konflik. Nomor yang tampil sebelum
+   sinkronisasi bisa berbeda dari nomor final yang ditetapkan server.
 
 Jika stok ditolak, periksa bahan yang disebut di pesan. Jangan membuat
 penjualan duplikat jika transaksi aslinya masih tertunda atau berstatus
 konflik. Jika penjualan yang sudah tercatat perlu dikoreksi, minta admin
-mengubahnya dari riwayat **Penjualan**.
+mengubahnya dari riwayat **Penjualan**. Admin juga dapat melengkapi metode
+bayar transaksi lama yang masih tampil sebagai **—**.
 
 ### Catat stok masuk atau keluar
 
@@ -49,6 +52,21 @@ Perbaikan mutasi yang berasal dari penjualan dilakukan admin lewat
   detail mutasi. Gunakan **Export Ringkasan**, **Export Penjualan**, atau
   **Export Detail** untuk CSV, atau pilih **Cetak**. Laporan mencatat kuantitas
   stok dan penjualan; tidak ada nilai omzet atau laba.
+
+## Sesi dan perangkat
+
+- Aplikasi menutup sesi otomatis setelah **15 menit** tanpa sentuhan, klik,
+  ketikan, atau gulir. Sinkronisasi di latar belakang tidak memperpanjang sesi.
+  Simpan transaksi sebelum meninggalkan perangkat; isian formulir yang belum
+  disimpan hilang saat sesi berakhir.
+- Di mode cloud, satu akun hanya aktif di satu perangkat. Login terakhir
+  menggantikan sesi sebelumnya, dan perangkat lama keluar setelah menerima
+  perubahan. Perangkat yang sedang offline masih dapat mencatat; sesi diperiksa
+  sebelum antreannya dikirim. Jika sudah digantikan, masuk lagi dengan akun
+  pemilik antrean—transaksi tertunda tetap tersimpan. Sesi yang berakhir saat
+  perangkat offline baru bisa dibuka lagi setelah internet tersedia.
+- **Mode Lokal** tidak membatasi lintas perangkat karena akun tersimpan terpisah
+  di setiap browser.
 
 ## Pergantian sif dan transaksi offline
 

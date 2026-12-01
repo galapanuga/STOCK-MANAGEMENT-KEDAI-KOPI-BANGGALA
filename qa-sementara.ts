@@ -23,7 +23,19 @@ import { akunBackupLokal, bacaBackup, normalisasiDB } from './src/lib/storage'
 import { tokenUntukAkun } from './src/lib/supabase'
 import { statusBukaSekarang } from './src/lib/operasional'
 import { buatDatabaseAwal, inisialisasiDB } from './src/lib/seed'
-import { filterSetelahRiwayat, gantiSemuaDataCloud } from './src/lib/cloudDb'
+import { filterSetelahRiwayat, gantiSemuaDataCloud, mapProfilFromRow } from './src/lib/cloudDb'
+import {
+  BATAS_DIAM_MS,
+  ambilSesiPerangkat,
+  buatSesiPerangkat,
+  catatAktivitas,
+  hapusAktivitas,
+  hapusSesiPerangkat,
+  menungguTerlaluLama,
+  sesiCocok,
+  simpanSesiPerangkat,
+  terakhirAktivitas,
+} from './src/lib/sesiPerangkat'
 import { adaAntreanTertunda, antrekanAksi, pastikanAntreanKosong, prosesAntreanOutbox } from './src/lib/outboxQueue'
 import { terapkanSnapshot } from './src/lib/sinkron'
 
@@ -121,6 +133,11 @@ async function ujiSeed(): Promise<DB> {
     cek(p.omzet === undefined && p.hpp === undefined && p.laba === undefined, `Penjualan ${p.nomor} tanpa omzet/hpp/laba`)
     cek(p.stokTerpotong === true, `Penjualan ${p.nomor} memotong stok`)
   }
+
+  cek(
+    new Set(penjualan.map((p) => p.metodeBayar)).size === 2,
+    'Penjualan contoh mencakup Tunai dan QRIS',
+  )
 
   // Stok akhir tidak boleh negatif.
   const stok = hitungStok(daftarBahanV2(), mutasi)
@@ -426,12 +443,62 @@ function ujiStatusWib(): void {
   cek(!malam.buka, 'Perhitungan memakai WIB, bukan UTC perangkat')
 }
 
+function ujiSesiPerangkat(): void {
+  const data = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (kunci: string) => data.get(kunci) ?? null,
+      setItem: (kunci: string, nilai: string) => { data.set(kunci, nilai) },
+      removeItem: (kunci: string) => { data.delete(kunci) },
+    },
+  })
+  try {
+    cek(sesiCocok(null, 'sesi-a'), 'Instalasi tanpa penanda sesi tidak mengunci perangkat')
+    cek(sesiCocok('sesi-a', 'sesi-a'), 'Sesi perangkat yang sama tetap berlaku')
+    cek(!sesiCocok('sesi-baru', 'sesi-lama'), 'Sesi yang digantikan perangkat lain ditolak')
+    cek(!sesiCocok('sesi-baru', null), 'Perangkat tanpa penanda sesi ditolak setelah akun dipakai di perangkat lain')
+
+    hapusSesiPerangkat()
+    cek(ambilSesiPerangkat() === null, 'Sesi perangkat kosong saat belum login')
+    const sesi = buatSesiPerangkat()
+    simpanSesiPerangkat(sesi)
+    sama(ambilSesiPerangkat(), sesi, 'Sesi perangkat tersimpan dan terbaca')
+    cek(sesi.length === 32 && /^[0-9a-f]+$/.test(sesi), 'Penanda sesi perangkat berupa 32 karakter hex')
+    hapusSesiPerangkat()
+    cek(ambilSesiPerangkat() === null, 'Sesi perangkat terhapus saat logout')
+
+    hapusAktivitas()
+    cek(terakhirAktivitas() === null, 'Waktu aktivitas kosong sebelum dicatat')
+    catatAktivitas(1_000_000)
+    sama(terakhirAktivitas(), 1_000_000, 'Aktivitas pertama langsung dicatat')
+    catatAktivitas(1_002_000)
+    sama(terakhirAktivitas(), 1_000_000, 'Aktivitas beruntun tidak menulis ulang dalam 5 detik')
+    cek(!menungguTerlaluLama(1_000_000 + BATAS_DIAM_MS - 1), 'Sesi masih berlaku sebelum batas diam')
+    cek(menungguTerlaluLama(1_000_000 + BATAS_DIAM_MS), 'Sesi berakhir tepat pada batas diam')
+    catatAktivitas(1_100_000)
+    sama(terakhirAktivitas(), 1_100_000, 'Aktivitas setelah jeda memperbarui waktu')
+    hapusAktivitas()
+    cek(terakhirAktivitas() === null, 'Waktu aktivitas dihapus saat logout')
+
+    const profil = mapProfilFromRow({
+      id: 'u1', username: 'kasir', nama: 'Kasir', role: 'staf', aktif: true,
+      created_at: '2026-01-01T00:00:00Z', password_changed_at: null,
+      sesi_aktif: 'sesi-a',
+    })
+    sama(profil.sesiAktif, 'sesi-a', 'Penanda sesi cloud terbaca ke profil aplikasi')
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+}
+
 async function main(): Promise<void> {
   ujiKatalog()
   const db = await ujiSeed()
   ujiValidasi(db)
   ujiMigrasi()
   ujiStatusWib()
+  ujiSesiPerangkat()
 
   let simpanan: string | null = '{snapshot rusak'
   Object.defineProperty(globalThis, 'localStorage', {
@@ -466,6 +533,31 @@ async function main(): Promise<void> {
   }
   const pulih = bacaBackup(JSON.parse(JSON.stringify(backupKhusus)))
   cek(JSON.stringify(pulih) === JSON.stringify(backupKhusus), 'Backup v2 dengan katalog sendiri pulih tanpa perubahan')
+
+  const denganBayar = {
+    ...backupKhusus,
+    penjualan: backupKhusus.penjualan.map((p, i) => ({
+      ...p,
+      metodeBayar: i === 0 ? ('tunai' as const) : ('qris' as const),
+    })),
+  }
+  const pulihBayar = bacaBackup(JSON.parse(JSON.stringify(denganBayar)))
+  sama(pulihBayar.penjualan[0].metodeBayar, 'tunai', 'Metode bayar Tunai bertahan saat backup dipulihkan')
+  sama(pulihBayar.penjualan[1].metodeBayar, 'qris', 'Metode bayar QRIS bertahan saat backup dipulihkan')
+  try {
+    bacaBackup({
+      ...backupKhusus,
+      penjualan: denganBayar.penjualan.map((p, i) =>
+        i === 0 ? { ...p, metodeBayar: 'kartu' as never } : p,
+      ),
+    })
+    cek(false, 'Backup dengan metode bayar tidak dikenal ditolak')
+  } catch (error) {
+    cek(
+      error instanceof Error && error.message.includes('penjualan'),
+      'Backup dengan metode bayar tidak dikenal ditolak',
+    )
+  }
   const [adminLokal] = db.users
   cek(akunBackupLokal([adminLokal]).length === 1, 'Backup dengan admin lokal aktif dapat dipulihkan')
   for (const modifikasi of [{ role: 'staf' as const }, { passwordHash: 'rusak' }, { aktif: false }]) {

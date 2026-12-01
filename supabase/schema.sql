@@ -28,10 +28,12 @@ create table if not exists profiles (
   aktif boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz default now(),
-  password_changed_at timestamptz
+  password_changed_at timestamptz,
+  sesi_aktif text
 );
 
 alter table profiles add column if not exists password_changed_at timestamptz;
+alter table profiles add column if not exists sesi_aktif text;
 
 -- ------------------------------------------------------------------------------
 -- 2. PENGATURAN KEDAI (satu baris)
@@ -95,6 +97,7 @@ create table if not exists penjualan (
   tanggal timestamptz not null,
   items jsonb not null default '[]'::jsonb,
   catatan text,
+  metode_bayar text,
   stok_terpotong boolean not null default true,
   user_id text not null,
   user_name text not null,
@@ -104,6 +107,13 @@ create table if not exists penjualan (
 
 create index if not exists idx_penjualan_tanggal_id on penjualan(tanggal desc, id);
 drop index if exists public.idx_penjualan_tanggal;
+
+-- Instalasi lama belum punya kolom ini; pasang ulang secara idempoten.
+-- Transaksi lama dibiarkan null.
+alter table penjualan add column if not exists metode_bayar text;
+alter table penjualan drop constraint if exists penjualan_metode_bayar_check;
+alter table penjualan add constraint penjualan_metode_bayar_check
+  check (metode_bayar in ('tunai', 'qris'));
 
 -- ------------------------------------------------------------------------------
 -- 6. MUTASI STOK
@@ -232,6 +242,25 @@ security definer
 set search_path = public, pg_temp
 as $$
   update profiles set password_changed_at = now() where id = auth.uid();
+$$;
+
+-- Satu akun cloud hanya aktif di satu perangkat. Login terakhir menimpa
+-- penanda sesi; perangkat lama berhenti setelah melihat nilai ini berubah.
+create or replace function public.banggala_daftarkan_sesi(p_sesi text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if p_sesi is null or length(p_sesi) < 16 then
+    raise exception using errcode = 'P0001', message = 'SESI_TIDAK_VALID';
+  end if;
+
+  update profiles
+     set sesi_aktif = p_sesi
+   where id = auth.uid() and aktif = true;
+end;
 $$;
 
 -- Kebutuhan bahan dari daftar item penjualan (menuId, jumlah).
@@ -513,12 +542,18 @@ create trigger trg_mutasi_updated
 -- RPC: PENJUALAN
 -- ==============================================================================
 
+-- Tanda tangan berubah saat metode bayar ditambahkan; versi lama dihapus agar
+-- pemanggilan 5 argumen tidak memilih fungsi usang.
+drop function if exists public.catat_penjualan(text, timestamptz, jsonb, text, jsonb);
+drop function if exists public.ubah_penjualan(text, timestamptz, jsonb, text, jsonb);
+
 create or replace function public.catat_penjualan(
   p_id text,
   p_tanggal timestamptz,
   p_items jsonb,
   p_catatan text default null,
-  p_log jsonb default null
+  p_log jsonb default null,
+  p_metode_bayar text default null
 )
 returns jsonb
 language plpgsql
@@ -552,9 +587,10 @@ begin
   v_nomor := public.banggala_nomor_penjualan(p_tanggal);
 
   insert into penjualan (
-    id, nomor, tanggal, items, catatan, stok_terpotong, user_id, user_name
+    id, nomor, tanggal, items, catatan, metode_bayar, stok_terpotong, user_id, user_name
   ) values (
-    p_id, v_nomor, p_tanggal, v_items, nullif(p_catatan, ''), v_terpotong,
+    p_id, v_nomor, p_tanggal, v_items, nullif(p_catatan, ''),
+    nullif(p_metode_bayar, ''), v_terpotong,
     v_profil.id::text, v_profil.nama
   )
   returning * into v_penjualan;
@@ -592,7 +628,8 @@ create or replace function public.ubah_penjualan(
   p_tanggal timestamptz,
   p_items jsonb,
   p_catatan text default null,
-  p_log jsonb default null
+  p_log jsonb default null,
+  p_metode_bayar text default null
 )
 returns jsonb
 language plpgsql
@@ -623,6 +660,7 @@ begin
      set tanggal = p_tanggal,
          items = v_items,
          catatan = nullif(p_catatan, ''),
+         metode_bayar = coalesce(nullif(p_metode_bayar, ''), metode_bayar),
          stok_terpotong = v_terpotong
    where id = p_id
    returning * into v_penjualan;
@@ -1174,11 +1212,12 @@ revoke execute on function public.banggala_siapkan_items(jsonb) from public, ano
 revoke execute on function public.banggala_stok_terpotong(jsonb) from public, anon, authenticated;
 revoke execute on function public.banggala_simpan_log(jsonb, profiles) from public, anon, authenticated;
 revoke execute on function public.catat_ganti_password() from public, anon, authenticated;
+revoke execute on function public.banggala_daftarkan_sesi(text) from public, anon;
 revoke execute on function public.banggala_handle_new_user() from public, anon, authenticated;
 revoke execute on function public.banggala_set_updated_at() from public, anon, authenticated;
 
-revoke execute on function public.catat_penjualan(text, timestamptz, jsonb, text, jsonb) from public, anon;
-revoke execute on function public.ubah_penjualan(text, timestamptz, jsonb, text, jsonb) from public, anon;
+revoke execute on function public.catat_penjualan(text, timestamptz, jsonb, text, jsonb, text) from public, anon;
+revoke execute on function public.ubah_penjualan(text, timestamptz, jsonb, text, jsonb, text) from public, anon;
 revoke execute on function public.hapus_penjualan(text, jsonb) from public, anon;
 revoke execute on function public.catat_mutasi(text, text, text, numeric, text, text, timestamptz, jsonb) from public, anon;
 revoke execute on function public.ubah_mutasi(text, text, text, numeric, text, text, timestamptz, jsonb) from public, anon;
@@ -1186,8 +1225,8 @@ revoke execute on function public.hapus_mutasi(text, jsonb) from public, anon;
 revoke execute on function public.ganti_semua_data(jsonb, jsonb) from public, anon;
 revoke execute on function public.migrasi_data_awal(jsonb, jsonb) from public, anon;
 
-grant execute on function public.catat_penjualan(text, timestamptz, jsonb, text, jsonb) to authenticated;
-grant execute on function public.ubah_penjualan(text, timestamptz, jsonb, text, jsonb) to authenticated;
+grant execute on function public.catat_penjualan(text, timestamptz, jsonb, text, jsonb, text) to authenticated;
+grant execute on function public.ubah_penjualan(text, timestamptz, jsonb, text, jsonb, text) to authenticated;
 grant execute on function public.hapus_penjualan(text, jsonb) to authenticated;
 grant execute on function public.catat_mutasi(text, text, text, numeric, text, text, timestamptz, jsonb) to authenticated;
 grant execute on function public.ubah_mutasi(text, text, text, numeric, text, text, timestamptz, jsonb) to authenticated;
@@ -1195,6 +1234,7 @@ grant execute on function public.hapus_mutasi(text, jsonb) to authenticated;
 grant execute on function public.ganti_semua_data(jsonb, jsonb) to authenticated;
 grant execute on function public.migrasi_data_awal(jsonb, jsonb) to authenticated;
 grant execute on function public.catat_ganti_password() to authenticated;
+grant execute on function public.banggala_daftarkan_sesi(text) to authenticated;
 
 -- ==============================================================================
 -- REALTIME

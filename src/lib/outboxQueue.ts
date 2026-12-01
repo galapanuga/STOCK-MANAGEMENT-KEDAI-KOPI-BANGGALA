@@ -1,4 +1,4 @@
-import type { DB, LogAktivitas, Mutasi, Pengaturan } from '../types'
+import type { DB, LogAktivitas, MetodeBayar, Mutasi, Pengaturan } from '../types'
 import {
   hapusBahanCloud,
   hapusMenuCloud,
@@ -21,6 +21,7 @@ import {
   ubahPenjualanCloud,
 } from './rpc'
 import { apakahSupabaseAktif, klienDenganToken, supabase, tokenUntukAkun } from './supabase'
+import { ambilSesiPerangkat, sesiCocok } from './sesiPerangkat'
 
 const NAMA_DB = 'banggala_outbox_db'
 const VERSI_DB = 1
@@ -312,12 +313,32 @@ export function adaAntreanTertunda(
   return antrean.some((item) => item.pemilikId === pemilikId && item.status !== 'konflik')
 }
 
+async function sesiMasihSah(pemilikId: string): Promise<boolean> {
+  try {
+    const profil = await ambilProfilCloud(pemilikId)
+    return sesiCocok(profil?.sesiAktif, ambilSesiPerangkat())
+  } catch {
+    // Server belum bisa dihubungi: jangan blokir antrean.
+    return true
+  }
+}
+
 async function kirimAntrean(): Promise<{
   berhasil: number
   tertunda: number
   konflik: number
 }> {
   if (!apakahSupabaseAktif || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    const status = await bacaStatusAntrean(true)
+    return { berhasil: 0, tertunda: status.tertunda, konflik: status.konflik }
+  }
+
+  // Periksa sesi sebelum mengirim: transaksi tertunda tidak boleh terkirim
+  // dari akun yang sudah dipakai perangkat lain.
+  const sesiAuth = await supabase!.auth.getSession()
+  const idSaya = sesiAuth.error ? null : sesiAuth.data.session?.user.id
+  if (idSaya && !(await sesiMasihSah(idSaya))) {
+    siarkanPeristiwa({ tipe: 'sesi-dicabut' })
     const status = await bacaStatusAntrean(true)
     return { berhasil: 0, tertunda: status.tertunda, konflik: status.konflik }
   }
@@ -408,6 +429,7 @@ async function kirimItemKeCloud(item: OutboxItem, klien: ReturnType<typeof klien
         id: string
         tanggal: string
         items: { menuId: string; jumlah: number }[]
+        metodeBayar?: MetodeBayar
         catatan?: string
         log?: LogAktivitas
       }
@@ -417,6 +439,7 @@ async function kirimItemKeCloud(item: OutboxItem, klien: ReturnType<typeof klien
         id: payload.id,
         tanggal: payload.tanggal,
         items: payload.items,
+        metodeBayar: payload.metodeBayar,
         catatan: payload.catatan,
         log: payload.log,
       })

@@ -70,7 +70,7 @@ Langkah penggunaan harian ada di [Panduan Operasional](../docs/PANDUAN-OPERASION
    - RLS dan grant yang ketat;
    - RPC: `catat_penjualan`, `ubah_penjualan`, `hapus_penjualan`,
      `catat_mutasi`, `ubah_mutasi`, `hapus_mutasi`, `ganti_semua_data`,
-      `migrasi_data_awal`, `catat_ganti_password`;
+      `migrasi_data_awal`, `catat_ganti_password`, `banggala_daftarkan_sesi`;
     - fungsi `banggala_ubah_profil_admin` untuk Edge Function, dengan hak
       eksekusi bagi `service_role`;
    - trigger profil otomatis dari `auth.users`;
@@ -265,10 +265,14 @@ Buka <http://localhost:5173> dan login dengan akun admin dari langkah 5.
    konflik di setiap perangkat, dan buat backup sebelum mengubah skema.
    Periksa perubahan SQL terhadap skema yang terpasang, termasuk bagian yang
    menghapus tabel lama `pengguna` bila ada.
-3. **Terapkan SQL dan grant lebih dulu.** Untuk kode pada `e3a1025`, pastikan
-   definisi terbaru `ganti_semua_data`,
-   `migrasi_data_awal`, `banggala_ubah_profil_admin` beserta grant, serta
-   indeks `idx_penjualan_tanggal_id` dan `idx_mutasi_tanggal_id` tersedia.
+3. **Terapkan SQL dan grant lebih dulu.** Jalankan `supabase/schema.sql` agar
+   kolom `penjualan.metode_bayar`, constraint `penjualan_metode_bayar_check`,
+   kolom `profiles.sesi_aktif`, fungsi `banggala_daftarkan_sesi` beserta
+   grant-nya, serta definisi `catat_penjualan`/`ubah_penjualan` dengan
+   `p_metode_bayar` terpasang. Untuk kode pada `e3a1025`, pastikan juga definisi
+   terbaru `ganti_semua_data`, `migrasi_data_awal`,
+   `banggala_ubah_profil_admin` beserta grant, serta indeks
+   `idx_penjualan_tanggal_id` dan `idx_mutasi_tanggal_id` tersedia.
 4. **Deploy `admin-pengguna`, lalu frontend.** Jika Vercel otomatis merilis
    perubahan `main`, selesaikan langkah backend sebelum memicu rilis frontend
    yang bergantung padanya.
@@ -420,6 +424,14 @@ where schemaname = 'public' and tablename in ('penjualan', 'mutasi');
   melaporkan pesan tersebut, ulangi penyimpanan status melalui **Pengguna**.
   Perangkat offline mungkin masih memakai profil cache; perubahan izin
   diperiksa kembali di server saat perangkat mengakses cloud.
+- Login cloud menulis `profiles.sesi_aktif` lewat `banggala_daftarkan_sesi`.
+  Login terakhir menggantikan penanda sesi perangkat sebelumnya. Perangkat lama
+  yang online keluar setelah menerima perubahan Realtime; perangkat offline
+  baru mengetahuinya saat mencoba mengirim antrean. Perangkat yang belum
+  memiliki penanda sesi lokal tetap dapat memakai akun sampai akun itu login di
+  perangkat lain. Untuk memaksa semua perangkat akun keluar, isi kolom dengan
+  nilai acak agar tidak ada perangkat yang cocok:
+  `update profiles set sesi_aktif = gen_random_uuid()::text where username = 'nama_kasir';`
 
 Untuk langkah admin di layar, lihat
 [Panduan Operasional](../docs/PANDUAN-OPERASIONAL.md#admin).
@@ -469,7 +481,8 @@ where pronamespace = 'public'::regnamespace
   and proname in ('catat_penjualan','ubah_penjualan','hapus_penjualan',
                   'catat_mutasi','ubah_mutasi','hapus_mutasi',
                   'ganti_semua_data','migrasi_data_awal',
-                  'banggala_ubah_profil_admin','catat_ganti_password');
+                  'banggala_ubah_profil_admin','catat_ganti_password',
+                  'banggala_daftarkan_sesi');
 
 -- 3. Publikasi realtime
 select schemaname, tablename

@@ -38,12 +38,12 @@ laba, atau nilai inventaris.
 | **Offline saat cloud terputus** | Cache browser untuk membuka data; transaksi masuk antrean IndexedDB dan dikirim saat koneksi serta sesi akun pemilik tersedia. |
 | **PWA** | Bisa dipasang ke layar utama; buka build produksi saat online dan tunggu tanda **Siap dipakai offline**. |
 | **Indikator koneksi** | Online / Offline (N tertunda) / Menyinkronkan / Mode Lokal, plus panel **Konflik**. |
-| **Login** | Online: Supabase Auth (`username@banggala.local`) dan profil dengan RLS. Lokal: PBKDF2. |
+| **Login** | Online: Supabase Auth (`username@banggala.local`) dan profil dengan RLS. Lokal: PBKDF2. Sesi ditutup otomatis setelah 15 menit tanpa aktivitas; satu akun cloud aktif di satu perangkat. |
 | **Kelola staf** | Admin dapat menambah akun, ubah nama/role, menonaktifkan, dan reset password (via Edge Function). |
 | **Dashboard** | Status buka/tutup kedai (WIB), ringkasan bahan/penjualan/mutasi hari ini, grafik 7 hari, restock, transaksi terbaru. |
 | **Bahan & stok** | Tambah/ubah/arsip bahan; kategori & satuan kustom; stok minimum; status Aman/Menipis/Habis. |
 | **Menu & resep** | Katalog menu + resep estimasi yang bisa diedit; menu tanpa resep tetap bisa dijual tetapi stok tidak terpotong dan diberi penanda. |
-| **Penjualan** | Multi-item; server menolak bila stok tidak cukup; nomor otomatis `PJ-YYYYMMDD-XXX`; admin bisa edit/hapus dan stok dihitung ulang. |
+| **Penjualan** | Multi-item; metode bayar Tunai/QRIS; server menolak bila stok tidak cukup; nomor otomatis `PJ-YYYYMMDD-XXX`; admin bisa edit/hapus dan stok dihitung ulang. |
 | **Mutasi stok** | Masuk/keluar manual; stok tidak boleh negatif. |
 | **Laporan** | Periode preset/kustom, rekap bahan & menu, detail mutasi, ekspor CSV, cetak. |
 | **Pengaturan & backup** | Identitas kedai, jam operasional, keamanan akun, backup/restore JSON, reset data, log aktivitas. |
@@ -211,6 +211,10 @@ npm run preview    # pratinjau hasil build (PWA aktif)
 - Profil nonaktif ditolak untuk operasi bisnis di server. Perangkat yang
   terhubung dapat menerima perubahan profil lewat Realtime; perangkat offline
   tidak langsung mengetahui perubahan akun.
+- Login cloud mendaftarkan penanda sesi perangkat di `profiles.sesi_aktif`.
+  Login terakhir menggantikan sesi sebelumnya; perangkat lama berhenti saat
+  menerima perubahan atau saat mencoba mengirim antrean. Pembatasan ini tidak
+  berlaku untuk Mode Lokal yang akunnya terpisah di setiap browser.
 
 ---
 

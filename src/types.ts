@@ -12,6 +12,8 @@ export interface User {
   aktif: boolean
   createdAt: string
   passwordChangedAt?: string
+  /** Penanda sesi perangkat aktif di cloud; hanya untuk akun cloud. */
+  sesiAktif?: string
 }
 
 export type MutasiTipe = 'masuk' | 'keluar'
@@ -66,12 +68,16 @@ export interface ItemPenjualan {
   jumlah: number
 }
 
+export type MetodeBayar = 'tunai' | 'qris'
+
 export interface Penjualan {
   id: string
   nomor: string
   /** ISO string */
   tanggal: string
   items: ItemPenjualan[]
+  /** Kosong pada transaksi yang dicatat sebelum metode bayar tersedia. */
+  metodeBayar?: MetodeBayar
   catatan?: string
   /** false bila ada item menu tanpa resep (stok tidak terpotong penuh). */
   stokTerpotong: boolean
