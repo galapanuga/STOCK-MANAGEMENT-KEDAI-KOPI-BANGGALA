@@ -3,19 +3,30 @@
 Sistem pencatatan **stok bahan**, **menu & resep**, dan **penjualan** untuk
 **Kedai Kopi Banggala**.
 
-Aplikasi web multi-perangkat dengan dua mode:
+Aplikasi web untuk satu kedai, dengan dua mode:
 
 1. **Mode Online (disarankan)** — Supabase Cloud (PostgreSQL + Auth + Realtime),
    dapat dipakai beberapa perangkat sekaligus dengan data stok yang sama.
 2. **Mode Lokal** — tanpa konfigurasi apa pun; data tersimpan di browser
-   perangkat (`localStorage`) dengan login PBKDF2.
+   perangkat (`localStorage`) dengan login PBKDF2. Mode ini tidak mengirim
+   perubahan ke cloud saat internet kembali.
 
-Keduanya **offline-first**: perubahan langsung tampil di layar, lalu disinkronkan
-saat internet tersedia. Fokus **stok saja** — tidak ada harga, HPP, margin,
-omzet, laba, atau nilai inventaris. Penjualan mencatat item + jumlah dan
-memotong stok bahan sesuai resep.
+Mode online bisa mencatat sementara saat offline jika masih memiliki sesi yang
+tersimpan. Perubahan masuk antrean perangkat dan dikirim menggunakan akun yang
+membuatnya. Aplikasi fokus pada **stok**: penjualan mencatat item dan jumlah,
+lalu memotong bahan sesuai resep. Aplikasi tidak mencatat harga, HPP, omzet,
+laba, atau nilai inventaris.
 
-> Panduan setup online lengkap: [`supabase/PANDUAN.md`](supabase/PANDUAN.md).
+## Dokumentasi
+
+| Pembaca | Panduan |
+| --- | --- |
+| Kasir dan admin kedai | [Panduan operasional](docs/PANDUAN-OPERASIONAL.md): penjualan, mutasi, pergantian sif, konflik, akun, dan backup. |
+| Pengembang | [Arsitektur](docs/ARSITEKTUR.md): alur data, aturan stok, sinkronisasi, dan alasan keputusan teknis. |
+| Pengembang | [Panduan pengembangan](docs/PENGEMBANGAN.md): peta kode, alur perbaikan bug, penambahan fitur, dan pengujian. |
+| Operator rilis | [Panduan Supabase dan Vercel](supabase/PANDUAN.md): setup, migrasi, sinkronisasi, rilis, dan status verifikasi. |
+
+**Aplikasi:** [Banggala Stock di Vercel](https://stock-management-kedaikopibanggala.vercel.app).
 
 ---
 
@@ -24,10 +35,10 @@ memotong stok bahan sesuai resep.
 | Modul | Deskripsi |
 | --- | --- |
 | **Multi-perangkat & realtime** | Data yang sama di semua perangkat; perubahan tampil otomatis via Supabase Realtime. |
-| **Offline-first** | Cache lokal untuk startup instan; transaksi offline masuk antrean IndexedDB dan dikirim otomatis saat online. |
-| **PWA** | Bisa dipasang ke home screen dan dibuka tanpa internet setelah pernah dibuka. |
+| **Offline saat cloud terputus** | Cache browser untuk membuka data; transaksi masuk antrean IndexedDB dan dikirim saat koneksi serta sesi akun pemilik tersedia. |
+| **PWA** | Bisa dipasang ke layar utama; buka build produksi saat online dan tunggu tanda **Siap dipakai offline**. |
 | **Indikator koneksi** | Online / Offline (N tertunda) / Menyinkronkan / Mode Lokal, plus panel **Konflik**. |
-| **Login aman** | Online: Supabase Auth (`username@banggala.local`) + profil ber-RLS. Lokal: PBKDF2. |
+| **Login** | Online: Supabase Auth (`username@banggala.local`) dan profil dengan RLS. Lokal: PBKDF2. |
 | **Kelola staf** | Admin dapat menambah akun, ubah nama/role, menonaktifkan, dan reset password (via Edge Function). |
 | **Dashboard** | Status buka/tutup kedai (WIB), ringkasan bahan/penjualan/mutasi hari ini, grafik 7 hari, restock, transaksi terbaru. |
 | **Bahan & stok** | Tambah/ubah/arsip bahan; kategori & satuan kustom; stok minimum; status Aman/Menipis/Habis. |
@@ -41,10 +52,10 @@ memotong stok bahan sesuai resep.
 
 ## Menjalankan Cepat
 
-Prasyarat: **Node.js 20+**.
+Prasyarat: **Node.js 22.12+** dan npm.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -52,7 +63,8 @@ Buka <http://localhost:5173>.
 
 ### Mode lokal (tanpa Supabase)
 
-Biarkan `.env` kosong. Login awal:
+Biarkan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` tidak terisi. Pada
+pemasangan lokal baru, login awal untuk data contoh:
 
 | Username | Password | Role |
 | --- | --- | --- |
@@ -81,23 +93,6 @@ Detail langkah, migrasi data lokal, dan troubleshooting ada di
 
 ---
 
-## Deployment
-
-Aplikasi memakai `HashRouter`, sehingga cocok untuk hosting statis tanpa rewrite.
-
-**Vercel**
-
-- Framework: Vite
-- Build Command: `npm run build`
-- Output Directory: `dist`
-- Environment Variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
-- Setelah domain jadi, perbarui **Site URL** di Supabase Auth.
-- Service worker hanya aktif pada build produksi.
-
-Tanpa environment variable, hasil build otomatis berjalan dalam mode lokal.
-
----
-
 ## Hak Akses
 
 Tabel berikut adalah hak akses **mode online** (ditegakkan server oleh RLS).
@@ -114,7 +109,7 @@ lokal.
 | Ubah/hapus mutasi manual | ✓ | – |
 | Edit/hapus penjualan | ✓ | – |
 | Kelola pengguna & reset password | ✓ | – |
-| Pengaturan kedai, migrasi, reset data | ✓ | – |
+| Pengaturan kedai, backup/pemulihan, migrasi, reset data | ✓ | – |
 
 Pada mode online, aturan ini juga ditegakkan di server melalui RLS dan RPC.
 Transaksi (`penjualan`, `mutasi`, counter nomor) **tidak dapat ditulis langsung**
@@ -124,35 +119,11 @@ oleh klien; semuanya lewat RPC yang memvalidasi stok dan identitas.
 
 ## Arsitektur Sinkronisasi
 
-```
-        Aksi pengguna
-             │
-             ▼
-   State lokal + localStorage   ← tampilan langsung (optimistic)
-             │
-      ┌──────┴───────┐
-      │              │
-   Online         Offline
-      │              │
-      ▼              ▼
- RPC Supabase   Outbox IndexedDB
- (nomor & stok  (tidak pernah
-  dari server)   dibuang)
-      │              │
-      └──────┬───────┘
-             ▼
-   Realtime → perangkat lain
-```
-
-Urutan startup:
-
-1. Tampilkan cache lokal.
-2. Kirim antrean outbox yang tertunda.
-3. Tarik snapshot cloud (agar data offline tidak tertimpa).
-
-Bila server menolak transaksi (mis. stok sudah habis di perangkat lain), item
-**tidak dihapus** dari outbox. Item ditandai **konflik** dan admin dapat memilih
-**Coba lagi** atau **Buang** dari panel di navbar.
+Di mode cloud, penjualan, mutasi, dan perubahan katalog dicatat ke antrean
+IndexedDB sebelum tampilan diperbarui. Supabase mengonfirmasi transaksi stok
+lewat RPC; perangkat lain menyegarkan data lewat Realtime. Detail startup,
+konflik, dan pembaruan snapshot ada di
+[panduan sinkronisasi](supabase/PANDUAN.md#10-cara-kerja-multi-perangkat--offline).
 
 ---
 
@@ -163,6 +134,8 @@ Bila server menolak transaksi (mis. stok sudah habis di perangkat lain), item
 ├─ .env.example                 # Template kredensial Supabase
 ├─ index.html                   # Meta PWA
 ├─ vite.config.ts               # Vite + PWA (manifest, precache, NetworkOnly Supabase)
+├─ docs/PANDUAN-OPERASIONAL.md    # Panduan kasir dan admin
+├─ qa-sementara.ts               # Cek regresi yang dijalankan npm test
 ├─ supabase/
 │  ├─ schema.sql                # Tabel, RLS, RPC, trigger, realtime
 │  ├─ PANDUAN.md                # Panduan setup online
@@ -221,6 +194,7 @@ Bila server menolak transaksi (mis. stok sudah habis di perangkat lain), item
 ```bash
 npm run dev        # server pengembangan (PWA nonaktif)
 npm run typecheck  # cek TypeScript
+npm test           # jalankan cek regresi
 npm run build      # typecheck + build produksi (dist + service worker)
 npm run preview    # pratinjau hasil build (PWA aktif)
 ```
@@ -231,9 +205,12 @@ npm run preview    # pratinjau hasil build (PWA aktif)
 
 - **anon key** memang publik; keamanan data dijaga oleh RLS ketat.
 - **service_role key** hanya ada di Edge Function, tidak pernah dikirim ke browser.
-- Hash password tidak pernah disimpan di cloud; autentikasi ditangani Supabase Auth.
-- Akun yang dinonaktifkan tidak bisa login dan sesinya diputus.
-- Backup JSON berisi data bisnis, bukan password.
+- Pada mode cloud, kredensial dikelola Supabase Auth; tabel `profiles` tidak
+  memuat hash password. Backup aplikasi di mode lokal dapat memuat salt dan
+  hash password akun, sehingga file backup perlu disimpan dengan akses terbatas.
+- Profil nonaktif ditolak untuk operasi bisnis di server. Perangkat yang
+  terhubung dapat menerima perubahan profil lewat Realtime; perangkat offline
+  tidak langsung mengetahui perubahan akun.
 
 ---
 
