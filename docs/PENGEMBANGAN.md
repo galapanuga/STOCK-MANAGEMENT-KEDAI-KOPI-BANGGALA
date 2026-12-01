@@ -63,7 +63,7 @@ npm run dev
 | 6. Implementasikan operasi | Tempatkan validasi dan perubahan state yang dipakai bersama di `DataContext`; pertahankan urutan tulis antrean sebelum menampilkan sukses untuk transaksi. |
 | 7. Hubungkan UI | Gunakan komponen yang ada; sentuh `App.tsx` dan `Layout.tsx` jika butuh rute/menu baru. Periksa akses staf/admin serta keadaan gagal, menyimpan, dan kosong. |
 | 8. Verifikasi | Jalankan cek lokal, tambahkan regresi yang relevan, dan uji alur nyata di staging untuk perubahan cloud/offline. |
-| 9. Dokumentasikan dan rilis | Perbarui panduan pengguna/teknis yang terdampak. Ikuti [urutan rilis](../supabase/PANDUAN.md#81-pembaruan-proyek-yang-sudah-berjalan) jika bergantung pada backend. |
+| 9. Dokumentasikan dan rilis | Gunakan [peta dokumentasi di `AGENTS.md`](../AGENTS.md#dokumentasi-adalah-bagian-dari-perubahan), perbarui panduan terdampak, dan jalankan `npm run docs:check`. Ikuti [urutan rilis](../supabase/PANDUAN.md#81-pembaruan-proyek-yang-sudah-berjalan) jika bergantung pada backend. |
 
 **Contoh: filter alasan pengeluaran di laporan.** `Mutasi.alasan` sudah
 tersedia dan diekspor di CSV detail. Mulai dari `LaporanPage` dan gunakan
@@ -109,7 +109,12 @@ periode kosong, dan kesesuaian baris di layar dengan CSV.
 npm run typecheck
 npm test
 npm run build
+npm run docs:check
 ```
+
+`docs:check` memeriksa tautan lokal, anchor heading Markdown, dan spasi di
+akhir baris di luar blok kode. Periksa lewat review apakah isi panduan sudah
+sesuai dengan perilaku aplikasi.
 
 [`qa-sementara.ts`](../qa-sementara.ts) adalah skrip regresi Node yang
 dijalankan `npm test`. Gunakan `cek` untuk kondisi, `sama` untuk nilai
