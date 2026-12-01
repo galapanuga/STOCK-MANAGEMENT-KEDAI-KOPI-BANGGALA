@@ -8,7 +8,8 @@ import {
   type PenjualanRow,
   type ProfilRow,
 } from './cloudDb'
-import { supabase } from './supabase'
+import { klienDenganToken, supabase } from './supabase'
+import { buatSesiPerangkat } from './sesiPerangkat'
 
 // ==============================================================================
 // TIPE & GALAT
@@ -260,10 +261,26 @@ export async function catatGantiPasswordCloud(): Promise<void> {
  * menggantikan sesi sebelumnya; perangkat lama menolak melanjutkan setelah
  * melihat `sesi_aktif` berubah.
  */
-export async function daftarkanSesiCloud(sesi: string): Promise<void> {
-  const klien = pastikanKlien()
+export async function daftarkanSesiCloud(accessToken: string): Promise<string> {
+  const klien = klienDenganToken(accessToken)
+  const sesi = buatSesiPerangkat()
   const { error } = await klien.rpc('banggala_daftarkan_sesi', { p_sesi: sesi })
-  if (error) throw galatDari(error)
+  if (!error) return sesi
+  // Skema baru mendaftarkan session_id dari token, bukan penanda dari klien.
+  if (error.code !== 'PGRST202') throw galatDari(error)
+  const bagian = accessToken.split('.')[1]
+  let sesiToken: unknown
+  try {
+    sesiToken = JSON.parse(atob(bagian.replace(/-/g, '+').replace(/_/g, '/'))).session_id
+  } catch {
+    throw new GalatRpc('Sesi perangkat tidak valid. Silakan masuk lagi.', 'SESI_TIDAK_VALID')
+  }
+  if (typeof sesiToken !== 'string' || sesiToken.length < 16) {
+    throw new GalatRpc('Sesi perangkat tidak valid. Silakan masuk lagi.', 'SESI_TIDAK_VALID')
+  }
+  const hasil = await klien.rpc('banggala_daftarkan_sesi')
+  if (hasil.error) throw galatDari(hasil.error)
+  return sesiToken
 }
 
 /** Validasi item penjualan untuk dipakai sebagai tipe payload outbox. */

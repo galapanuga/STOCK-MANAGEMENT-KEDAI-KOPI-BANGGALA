@@ -42,7 +42,6 @@ import { simpanDB } from '../lib/storage'
 import {
   BATAS_DIAM_MS,
   ambilSesiPerangkat,
-  buatSesiPerangkat,
   catatAktivitas,
   hapusAktivitas,
   hapusSesiPerangkat,
@@ -234,11 +233,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const profilCloud = await ambilProfilCloud(sesi.session.user.id)
             if (!aktif) return
             if (sesiDiakhiri.current) {
-              // Logout otomatis sudah berjalan selama profil cloud dimuat.
-              await supabase!.auth.signOut()
-            } else if (profilCloud && profilCloud.aktif && !sesiCocok(profilCloud.sesiAktif)) {
+              setSiap(true)
+              return
+            }
+            if (profilCloud && profilCloud.aktif && !sesiCocok(profilCloud.sesiAktif)) {
               // Sesi akun ini sudah dipakai perangkat lain.
-              await supabase!.auth.signOut()
               keluar(true, 'Sesi di perangkat ini sudah tidak berlaku. Silakan masuk lagi.')
             } else if (profilCloud && profilCloud.aktif) {
               setProfil(profilCloud)
@@ -246,9 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setDb((prev) => (prev ? gabungProfilKeDb(prev, profilCloud) : prev))
             } else {
               // Profil tidak ada (dihapus) atau sudah nonaktif: sesi tidak sah.
-              await supabase!.auth.signOut()
-              setProfil(null)
-              simpanCacheProfil(null)
+              keluar(true)
             }
           } catch (error) {
             // Offline / server tidak terjangkau: tetap pakai cache.
@@ -491,35 +488,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [keluar, profil?.id, profil?.aktif])
 
   // ----------------------------------------------------------------------------
-  // 4. Sesi Auth berubah (login/logout/refresh)
+  // 4. Bersihkan profil saat Supabase mengakhiri sesi
   // ----------------------------------------------------------------------------
   useEffect(() => {
     if (!apakahSupabaseAktif || !supabase) return
 
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') {
-        sinkronBerjalan.current = null
-        setProfil(null)
-        simpanCacheProfil(null)
-        return
-      }
-      // INITIAL_SESSION bisa bernilai null saat offline (token kedaluwarsa
-      // tetapi refresh belum bisa dihubungi). Jangan hapus profil cache;
-      // kasir harus tetap bisa membuka aplikasi dan mencatat transaksi.
-      if (!session) return
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-        // Profil dimuat oleh alur login; di sini cukup pastikan cache ada.
-        if (!bacaCacheProfil() && session.user.id) {
-          ambilProfilCloud(session.user.id)
-            .then((p) => {
-              if (p?.aktif) {
-                setProfil(p)
-                simpanCacheProfil(p)
-              }
-            })
-            .catch(() => undefined)
-        }
-      }
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      // SIGNED_IN datang sebelum pendaftaran perangkat selesai; hanya alur
+      // login dan startup yang boleh membuka akses ke dashboard.
+      if (event !== 'SIGNED_OUT') return
+      sinkronBerjalan.current = null
+      setProfil(null)
+      simpanCacheProfil(null)
     })
 
     return () => data.subscription.unsubscribe()
@@ -638,26 +618,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           throw new Error('Username atau password salah.')
         }
-        if (!data.user) throw new Error('Login gagal. Coba lagi.')
-
-        const profilCloud = await ambilProfilCloud(data.user.id)
-        if (!profilCloud) {
-          await supabase!.auth.signOut()
-          throw new Error('Akun belum memiliki profil. Hubungi admin.')
-        }
-        if (!profilCloud.aktif) {
-          await supabase!.auth.signOut()
-          throw new Error('Akun ini sedang dinonaktifkan.')
-        }
+        if (!data.user || !data.session) throw new Error('Login gagal. Coba lagi.')
 
         // Login terakhir berlaku: daftarkan perangkat ini sebagai sesi aktif.
-        const sesiPerangkat = buatSesiPerangkat()
+        let sesiPerangkat: string
+        let profilCloud: User
         try {
-          await daftarkanSesiCloud(sesiPerangkat)
+          const profil = await ambilProfilCloud(data.user.id)
+          if (!profil) throw new Error('Akun belum memiliki profil. Hubungi admin.')
+          if (!profil.aktif) throw new Error('Akun ini sedang dinonaktifkan.')
+          profilCloud = profil
+          try {
+            sesiPerangkat = await daftarkanSesiCloud(data.session.access_token)
+          } catch (error) {
+            console.warn('[Banggala Stock] Sesi perangkat tidak dapat didaftarkan:', error)
+            throw new Error('Gagal menyiapkan sesi perangkat. Periksa koneksi lalu coba lagi.')
+          }
         } catch (error) {
-          console.warn('[Banggala Stock] Sesi perangkat tidak dapat didaftarkan:', error)
-          await supabase!.auth.signOut()
-          throw new Error('Gagal menyiapkan sesi perangkat. Periksa koneksi lalu coba lagi.')
+          void supabase!.auth.signOut({ scope: 'local' }).catch(console.error)
+          throw error
         }
         simpanSesiPerangkat(sesiPerangkat)
         const profilAktif = { ...profilCloud, sesiAktif: sesiPerangkat }
