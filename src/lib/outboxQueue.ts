@@ -305,6 +305,13 @@ export function prosesAntreanOutbox() {
   }))
 }
 
+export function adaAntreanTertunda(
+  antrean: Pick<OutboxItem, 'pemilikId' | 'status'>[],
+  pemilikId: string,
+): boolean {
+  return antrean.some((item) => item.pemilikId === pemilikId && item.status !== 'konflik')
+}
+
 async function kirimAntrean(): Promise<{
   berhasil: number
   tertunda: number

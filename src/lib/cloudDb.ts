@@ -311,29 +311,38 @@ export function mapLogToRow(l: LogAktivitas): LogAktivitasRow {
 
 const UKURAN_HALAMAN = 1000
 
+export function filterSetelahRiwayat(terakhir: { tanggal: string; id: string }): string {
+  const tanggal = JSON.stringify(terakhir.tanggal)
+  const id = JSON.stringify(terakhir.id)
+  return `tanggal.lt.${tanggal},and(tanggal.eq.${tanggal},id.gt.${id})`
+}
+
 /**
  * Ambil semua baris dengan paginasi. PostgREST memotong respons di 1000 baris,
  * sedangkan stok dihitung dari SELURUH mutasi — tanpa ini riwayat lama hilang
  * diam-diam dan stok di layar jadi salah.
  */
-async function ambilSemuaBaris<T>(tabel: 'mutasi' | 'penjualan'): Promise<T[]> {
+async function ambilSemuaBaris<T extends { tanggal: string; id: string }>(
+  klien: NonNullable<typeof supabase>,
+  tabel: 'mutasi' | 'penjualan',
+): Promise<T[]> {
   const hasil: T[] = []
-  // Maju sebanyak baris yang benar-benar diterima: batas baris proyek bisa
-  // lebih kecil dari UKURAN_HALAMAN, dan melompat 1000 akan melewatkan data.
-  for (let dari = 0; ; ) {
-    const { data, error } = await supabase!
+  for (;;) {
+    let query = klien
       .from(tabel)
       .select('*')
       .order('tanggal', { ascending: false })
       .order('id', { ascending: true })
-      .range(dari, dari + UKURAN_HALAMAN - 1)
+      .limit(UKURAN_HALAMAN)
+    const terakhir = hasil.at(-1)
+    if (terakhir) query = query.or(filterSetelahRiwayat(terakhir))
+    const { data, error } = await query
     if (error) {
       throw new Error(`Gagal memuat ${tabel} cloud: ${error.message}`)
     }
     const baris = (data ?? []) as T[]
     if (baris.length === 0) return hasil
     hasil.push(...baris)
-    dari += baris.length
   }
 }
 
@@ -342,8 +351,8 @@ async function ambilSemuaBaris<T>(tabel: 'mutasi' | 'penjualan'): Promise<T[]> {
  * `users` diisi dari tabel profiles (bukan lagi hash password).
  * Mengembalikan null jika cloud masih kosong.
  */
-export async function muatDBSupabase(): Promise<DB | null> {
-  if (!supabase) return null
+export async function muatDBSupabase(klien = supabase): Promise<DB | null> {
+  if (!klien) return null
 
   const [
     resPengaturan,
@@ -354,16 +363,16 @@ export async function muatDBSupabase(): Promise<DB | null> {
     mutasiBaris,
     penjualanBaris,
   ] = await Promise.all([
-    supabase.from('pengaturan').select('*').limit(1).maybeSingle(),
-    supabase
+    klien.from('pengaturan').select('*').limit(1).maybeSingle(),
+    klien
       .from('profiles')
       .select('id, username, nama, role, aktif, created_at, updated_at, password_changed_at')
       .order('created_at', { ascending: true }),
-    supabase.from('bahan').select('*').order('nama', { ascending: true }),
-    supabase.from('menu').select('*').order('nama', { ascending: true }),
-    supabase.from('log_aktivitas').select('*').order('at', { ascending: false }).limit(200),
-    ambilSemuaBaris<MutasiRow>('mutasi'),
-    ambilSemuaBaris<PenjualanRow>('penjualan'),
+    klien.from('bahan').select('*').order('nama', { ascending: true }),
+    klien.from('menu').select('*').order('nama', { ascending: true }),
+    klien.from('log_aktivitas').select('*').order('at', { ascending: false }).limit(200),
+    ambilSemuaBaris<MutasiRow>(klien, 'mutasi'),
+    ambilSemuaBaris<PenjualanRow>(klien, 'penjualan'),
   ])
 
   if (resPengaturan.error) {
@@ -474,6 +483,7 @@ export async function gantiSemuaDataCloud(
   db: DB,
   log?: LogAktivitas,
   klien = supabase,
+  hanyaCloudKosong = false,
 ): Promise<void> {
   const payload = {
     p_db: dbKeBarisCloud(db),
@@ -487,7 +497,7 @@ export async function gantiSemuaDataCloud(
     throw new Error('Supabase belum dikonfigurasi.')
   }
 
-  const { error } = await klien.rpc('ganti_semua_data', payload)
+  const { error } = await klien.rpc(hanyaCloudKosong ? 'migrasi_data_awal' : 'ganti_semua_data', payload)
 
   if (error) {
     throw new Error(error.message || 'Gagal mengganti data cloud.')
@@ -509,26 +519,11 @@ export async function migrasiSemuaKeCloud(
   }
 
   try {
-    // Migrasi hanya untuk cloud kosong: menimpa cloud yang sudah berisi data
-    // bisa menghapus riwayat. Untuk menimpa, pakai Pulihkan backup.
-    const cloud = await muatDBSupabase()
-    const adaData =
-      cloud &&
-      [cloud.bahan, cloud.menu, cloud.mutasi, cloud.penjualan].some(
-        (daftar) => daftar.length > 0,
-      )
-    if (adaData) {
-      return {
-        sukses: false,
-        pesan:
-          'Cloud sudah berisi data. Migrasi hanya untuk cloud kosong; gunakan Pulihkan backup bila ingin menimpa.',
-      }
-    }
     onProgress?.('Memeriksa sesi admin…', 10)
     onProgress?.('Mengirim katalog bahan & menu…', 35)
     onProgress?.('Mengirim riwayat penjualan & mutasi…', 65)
     onProgress?.('Menyimpan log aktivitas…', 85)
-    await gantiSemuaDataCloud(db)
+    await gantiSemuaDataCloud(db, undefined, supabase, true)
     onProgress?.('Migrasi selesai!', 100)
     return {
       sukses: true,

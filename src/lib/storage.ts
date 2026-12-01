@@ -224,15 +224,36 @@ export function bacaBackup(data: unknown): DB {
   return normalisasiDB(backup)
 }
 
+export function akunBackupLokal(users: DB['users']): DB['users'] {
+  const valid = users.filter((u) => {
+    if (!u.id || typeof u.username !== 'string' || !u.username || u.username !== u.username.trim() ||
+        typeof u.salt !== 'string' || typeof u.passwordHash !== 'string') return false
+    try {
+      const hash = atob(u.passwordHash)
+      return atob(u.salt).length > 0 && hash.length === 32 && btoa(hash) === u.passwordHash
+    } catch {
+      return false
+    }
+  })
+  if (!valid.some((u) => u.aktif === true && u.role === 'admin')) {
+    throw new Error('Backup lokal harus memiliki minimal satu admin aktif dengan kredensial yang valid.')
+  }
+  if (new Set(valid.map((u) => u.username.toLowerCase())).size !== valid.length) {
+    throw new Error('Backup lokal memiliki username ganda.')
+  }
+  return valid
+}
+
 export function muatDB(): DB | null {
   try {
     const mentah = localStorage.getItem(KUNCI_DB)
-    if (!mentah) return null
-    const db = JSON.parse(mentah) as Partial<DB>
-    if (!db || !Array.isArray(db.users) || !Array.isArray(db.bahan)) return null
-    return normalisasiDB(db)
-  } catch {
-    return null
+    if (mentah === null) return null
+    return bacaBackup(JSON.parse(mentah))
+  } catch (cause) {
+    throw new Error(
+      'Data browser tidak dapat dibaca dan tidak diganti. Jangan hapus data situs; hubungi admin untuk pemulihan.',
+      { cause },
+    )
   }
 }
 

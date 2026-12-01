@@ -27,7 +27,7 @@ import { formatAngka } from '../lib/format'
 import { hitungStok } from '../lib/stock'
 import { kebutuhanBahan, menuTanpaResep, periksaKetersediaan } from '../lib/menu'
 import { buatDatabaseAwal } from '../lib/seed'
-import { bacaBackup } from '../lib/storage'
+import { akunBackupLokal, bacaBackup } from '../lib/storage'
 import { useAuth } from './AuthContext'
 import { gantiSemuaDataCloud, simpanLogCloud } from '../lib/cloudDb'
 import {
@@ -1131,13 +1131,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return
       }
 
-      const users = bersih.users.filter(
-        (u) => u && u.id && u.username && u.salt && u.passwordHash,
-      )
-      if (users.length === 0) throw new Error('Backup tidak memiliki akun yang valid.')
-      if (!users.some((u) => u.aktif)) {
-        throw new Error('Backup tidak memiliki akun aktif.')
-      }
+      const users = akunBackupLokal(bersih.users)
 
       const hasil: DB = { ...bersih, users }
       const operatorId = user?.id

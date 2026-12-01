@@ -36,7 +36,7 @@ import {
 } from '../lib/cloudDb'
 import { ambilProfilCloud, catatGantiPasswordCloud } from '../lib/rpc'
 import { langgananPeristiwaSinkron } from '../lib/peristiwa'
-import { sinkronkanAwal } from '../lib/sinkron'
+import { sinkronkanAwal, terapkanSnapshot } from '../lib/sinkron'
 import { inisialisasiDB } from '../lib/seed'
 import { simpanDB } from '../lib/storage'
 import {
@@ -103,7 +103,12 @@ function gabungProfilKeDb(db: DB, profil: User): DB {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [db, setDb] = useState<DB | null>(null)
+  const [db, ubahDb] = useState<DB | null>(null)
+  const revisiDb = useRef(0)
+  const setDb: AuthContextValue['setDb'] = useCallback((perubahan) => {
+    revisiDb.current++
+    ubahDb(perubahan)
+  }, [])
   const [siap, setSiap] = useState(false)
   const [userId, setUserId] = useState<string | null>(
     () => (apakahSupabaseAktif ? null : (ambilSesi()?.userId ?? null)),
@@ -113,19 +118,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
   const [galatInit, setGalatInit] = useState<string | null>(null)
   const [galatCache, setGalatCache] = useState<string | null>(null)
+  const dbAwalSiap = useRef(false)
   const sinkronBerjalan = useRef<Promise<void> | null>(null)
   const sinkronUlang = useCallback(() => {
+    if (!dbAwalSiap.current) return Promise.resolve()
     if (sinkronBerjalan.current) return sinkronBerjalan.current
-    const proses = sinkronkanAwal()
-      .then((data) => {
-        if (data && sinkronBerjalan.current === proses) setDb(data)
-      })
-      .finally(() => {
+    const proses = (async () => {
+      let selesai = false
+      while (!selesai) {
+        selesai = true
+        await sinkronkanAwal(async (ambil) => {
+          selesai = await terapkanSnapshot(
+            ambil,
+            () => sinkronBerjalan.current === proses,
+            () => revisiDb.current,
+            setDb,
+          )
+        })
+      }
+    })().finally(() => {
         if (sinkronBerjalan.current === proses) sinkronBerjalan.current = null
       })
     sinkronBerjalan.current = proses
     return proses
-  }, [])
+  }, [setDb])
 
   // ----------------------------------------------------------------------------
   // 1. Startup: cache lokal dulu, lalu sesi & snapshot cloud
@@ -138,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const dataLokal = await inisialisasiDB()
         if (!aktif) return
         setDb(dataLokal)
+        dbAwalSiap.current = true
 
         if (!apakahSupabaseAktif) {
           setUserId(ambilSesi()?.userId ?? null)
@@ -210,9 +227,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       aktif = false
+      dbAwalSiap.current = false
       sinkronBerjalan.current = null
     }
-  }, [sinkronUlang])
+  }, [setDb, sinkronUlang])
 
   // ----------------------------------------------------------------------------
   // 2. Persist snapshot ke localStorage (cache offline)
@@ -533,6 +551,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         simpanCacheProfil(profilCloud)
         setDb((prev) => (prev ? gabungProfilKeDb(prev, profilCloud) : prev))
 
+        sinkronBerjalan.current = null
         sinkronUlang().catch(console.error)
         return
       }
@@ -551,7 +570,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       simpanSesi(akun.id)
       setUserId(akun.id)
     },
-    [db, sinkronUlang],
+    [db, setDb, sinkronUlang],
   )
 
   const logout = useCallback(() => {

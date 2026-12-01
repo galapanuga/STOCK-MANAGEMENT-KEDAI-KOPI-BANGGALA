@@ -19,12 +19,13 @@ import {
   totalItem,
 } from './src/lib/menu'
 import { hitungStok, penjualanHarian, ringkasanPeriode } from './src/lib/stock'
-import { bacaBackup, normalisasiDB } from './src/lib/storage'
+import { akunBackupLokal, bacaBackup, normalisasiDB } from './src/lib/storage'
 import { tokenUntukAkun } from './src/lib/supabase'
 import { statusBukaSekarang } from './src/lib/operasional'
-import { buatDatabaseAwal } from './src/lib/seed'
-import { gantiSemuaDataCloud } from './src/lib/cloudDb'
-import { antrekanAksi, pastikanAntreanKosong, prosesAntreanOutbox } from './src/lib/outboxQueue'
+import { buatDatabaseAwal, inisialisasiDB } from './src/lib/seed'
+import { filterSetelahRiwayat, gantiSemuaDataCloud } from './src/lib/cloudDb'
+import { adaAntreanTertunda, antrekanAksi, pastikanAntreanKosong, prosesAntreanOutbox } from './src/lib/outboxQueue'
+import { terapkanSnapshot } from './src/lib/sinkron'
 
 let jumlahCek = 0
 const gagal: string[] = []
@@ -432,6 +433,24 @@ async function main(): Promise<void> {
   ujiMigrasi()
   ujiStatusWib()
 
+  let simpanan: string | null = '{snapshot rusak'
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: () => simpanan,
+      setItem: (_key: string, nilai: string) => { simpanan = nilai },
+    },
+  })
+  try {
+    const init = await inisialisasiDB().catch((error) => error)
+    cek(init instanceof Error && simpanan === '{snapshot rusak', 'Cache rusak tidak ditimpa data contoh')
+    simpanan = null
+    const awal = await inisialisasiDB()
+    cek(awal.users.length > 0 && simpanan !== null, 'Pemasangan baru masih dapat membuat data awal')
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+
   const proses = prosesAntreanOutbox()
   cek(proses === prosesAntreanOutbox(), 'Pemicu bersamaan menunggu proses antrean yang sama')
   const guard = await pastikanAntreanKosong().catch((error) => error)
@@ -447,6 +466,25 @@ async function main(): Promise<void> {
   }
   const pulih = bacaBackup(JSON.parse(JSON.stringify(backupKhusus)))
   cek(JSON.stringify(pulih) === JSON.stringify(backupKhusus), 'Backup v2 dengan katalog sendiri pulih tanpa perubahan')
+  const [adminLokal] = db.users
+  cek(akunBackupLokal([adminLokal]).length === 1, 'Backup dengan admin lokal aktif dapat dipulihkan')
+  for (const modifikasi of [{ role: 'staf' as const }, { passwordHash: 'rusak' }, { aktif: false }]) {
+    try {
+      akunBackupLokal([{ ...adminLokal, ...modifikasi }])
+      cek(false, 'Backup tanpa admin lokal yang dapat masuk ditolak')
+    } catch (error) {
+      cek(error instanceof Error && error.message.includes('admin aktif'), 'Backup tanpa admin lokal yang dapat masuk ditolak')
+    }
+  }
+  try {
+    akunBackupLokal([{ ...adminLokal, id: 'staf', role: 'staf' }, adminLokal])
+    cek(false, 'Username ganda tidak dapat menutupi akun admin')
+  } catch (error) {
+    cek(error instanceof Error && error.message.includes('username ganda'), 'Username ganda tidak dapat menutupi akun admin')
+  }
+  const kursornya = filterSetelahRiwayat({ tanggal: '2026-11-23T10:00:00+00:00', id: 'id,"lama"' })
+  sama(kursornya, 'tanggal.lt."2026-11-23T10:00:00+00:00",and(tanggal.eq."2026-11-23T10:00:00+00:00",id.gt."id,\\"lama\\"")',
+    'Halaman berikutnya memakai urutan tanggal turun dan ID naik, bukan posisi baris')
   for (const versi of [1, 2]) {
     try {
       bacaBackup({ ...backupKhusus, version: versi, penjualan: undefined })
@@ -468,6 +506,20 @@ async function main(): Promise<void> {
   sama(tokenUntukAkun(sesi, 'kasir-a'), 'token-a', 'Antrean dikirim dengan token pemilik')
   sama(tokenUntukAkun(sesi, 'kasir-b'), null, 'Token kasir lain tidak dapat mengirim antrean')
   sama(tokenUntukAkun(null, 'kasir-a'), null, 'Antrean tidak dikirim tanpa sesi')
+  const antrean = [{ pemilikId: 'kasir-a' }, {}, { pemilikId: 'kasir-b', status: 'konflik' as const }]
+  cek(adaAntreanTertunda(antrean, 'kasir-a') && !adaAntreanTertunda(antrean, 'kasir-b'),
+    'Antrean A tetap ada tanpa memblokir refresh B')
+
+  let revisi = 0
+  let diterapkan = false
+  let kirimSnapshot!: (snapshot: DB) => void
+  const unduhan = new Promise<DB>((resolve) => { kirimSnapshot = resolve })
+  const refresh = terapkanSnapshot(() => unduhan, () => true, () => revisi, () => { diterapkan = true })
+  revisi++
+  kirimSnapshot(db)
+  cek(!(await refresh) && !diterapkan, 'Unduhan lama ditolak jika data berubah saat refresh')
+  cek(await terapkanSnapshot(async () => db, () => true, () => revisi, () => { diterapkan = true }) && diterapkan,
+    'Refresh berikutnya dapat menerapkan snapshot tanpa perubahan bersamaan')
 
   let pemilikTersimpan: string | undefined
   const tulis = { onsuccess: () => {} }
@@ -508,6 +560,16 @@ async function main(): Promise<void> {
   }
   const hasil = await gantiSemuaDataCloud(backupBesar).catch((error) => error)
   cek(hasil instanceof Error && hasil.message.includes('4 MiB'), 'Batas backup dihitung dalam byte UTF-8 sebelum RPC')
+  let rpcTujuan = ''
+  const gagalMigrasi = await gantiSemuaDataCloud(db, undefined, {
+    rpc: async (nama: string) => {
+      rpcTujuan += nama
+      return { error: { message: 'Cloud sudah berisi data' } }
+    },
+  } as unknown as NonNullable<Parameters<typeof gantiSemuaDataCloud>[2]>, true)
+    .catch((error) => error)
+  cek(rpcTujuan === 'migrasi_data_awal' && gagalMigrasi instanceof Error &&
+    gagalMigrasi.message.includes('Cloud sudah berisi data'), 'Migrasi yang ditolak tidak beralih ke RPC penggantian data')
 
   if (gagal.length > 0) {
     console.error(`\n✗ ${gagal.length} dari ${jumlahCek} cek GAGAL:`)

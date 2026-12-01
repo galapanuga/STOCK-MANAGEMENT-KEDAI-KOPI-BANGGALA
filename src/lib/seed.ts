@@ -85,7 +85,7 @@ export async function buatDatabaseAwal(): Promise<DB> {
 
 export async function inisialisasiDB(): Promise<DB> {
   const ada = muatDB()
-  if (ada && ada.users.length > 0) return ada
+  if (ada) return ada
   const db = await buatDatabaseAwal()
   simpanDB(db)
   return db

@@ -264,8 +264,10 @@ memindahkan data ke cloud.
 **Sebelum mulai:**
 
 1. Buka **Pengaturan → Data & Backup → Unduh Backup JSON** di mode lokal.
-2. Pastikan proyek Supabase masih **kosong** (baru dibuat). RPC migrasi
-   **menimpa seluruh data cloud**.
+2. Pastikan proyek Supabase masih **kosong** (baru dibuat). Terapkan fungsi
+   `migrasi_data_awal` dari `schema.sql` sebelum memperbarui frontend; fungsi
+   memeriksa bahwa data operasional masih kosong setelah mengunci tabel.
+   Jika cloud sudah berisi data, migrasi dibatalkan tanpa mengganti apa pun.
 3. Pastikan akun admin cloud sudah dibuat (langkah 5) dan username-nya diingat.
 
 **Langkah migrasi:**
@@ -377,7 +379,15 @@ where schemaname = 'public' and tablename in ('penjualan', 'mutasi');
 - **Reset password staf**: **Pengguna → Reset Password**. Butuh internet.
 - **Nonaktifkan staf**: **Pengguna → Ubah → Status nonaktif**. Staf yang sedang
   login akan otomatis keluar ketika profilnya berubah (Realtime).
-- **Minimal satu admin aktif** selalu dijaga, baik di UI maupun server.
+- **Minimal satu admin aktif** dijaga di database saat perubahan profil
+  berjalan bersamaan. Terapkan `banggala_ubah_profil_admin` beserta grant di
+  `schema.sql` sebelum mendeploy ulang fungsi `admin-pengguna`. Jika perubahan
+  status masuk gagal setelah profil tersimpan, simpan ulang status yang sama
+  untuk mencoba kembali.
+- Jika startup menampilkan **Data gagal dimuat**, jangan hapus data situs.
+  Salin nilai `banggala_db_v1` dari penyimpanan browser ke file cadangan
+  sebelum mencoba pemulihan. Simpan salinan tersebut secara aman karena
+  backup mode lokal dapat berisi hash password akun.
 
 ---
 

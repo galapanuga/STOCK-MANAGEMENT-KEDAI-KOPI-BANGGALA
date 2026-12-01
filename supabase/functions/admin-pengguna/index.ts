@@ -167,15 +167,7 @@ Deno.serve(async (req) => {
       const id = String(body.id ?? '')
       if (!id) return json({ error: 'ID pengguna wajib diisi.' }, 400)
 
-      const { data: target, error: targetError } = await admin
-        .from('profiles')
-        .select('id, role, aktif')
-        .eq('id', id)
-        .maybeSingle()
-      if (targetError) throw targetError
-      if (!target) return json({ error: 'Pengguna tidak ditemukan.' }, 404)
-
-      const patch: Record<string, unknown> = {}
+      const patch: { nama?: string; role?: string; aktif?: boolean } = {}
       if (body.nama !== undefined) {
         const nama = String(body.nama).trim()
         if (!nama) return json({ error: 'Nama tidak boleh kosong.' }, 400)
@@ -189,44 +181,35 @@ Deno.serve(async (req) => {
         patch.role = role
       }
       if (body.aktif !== undefined) {
-        patch.aktif = Boolean(body.aktif)
+        if (typeof body.aktif !== 'boolean') return json({ error: 'Status aktif tidak valid.' }, 400)
+        patch.aktif = body.aktif
       }
 
       if (Object.keys(patch).length === 0) {
         return json({ error: 'Tidak ada perubahan yang dikirim.' }, 400)
       }
 
-      if (id === userData.user.id && (patch.aktif === false || patch.role === 'staf')) {
-        return json({ error: 'Tidak bisa menonaktifkan atau menurunkan role akun sendiri.' }, 400)
-      }
-
-      // Pastikan minimal satu admin aktif tetap ada.
-      if (target.role === 'admin' && target.aktif) {
-        const kehilanganAdmin = patch.role === 'staf' || patch.aktif === false
-        if (kehilanganAdmin) {
-          const { count } = await admin
-            .from('profiles')
-            .select('id', { count: 'exact', head: true })
-            .eq('role', 'admin')
-            .eq('aktif', true)
-          if ((count ?? 0) <= 1) {
-            return json({ error: 'Harus ada minimal satu admin aktif.' }, 400)
-          }
-        }
-      }
-
       const { data: profil, error: updateError } = await admin
-        .from('profiles')
-        .update(patch)
-        .eq('id', id)
+        .rpc('banggala_ubah_profil_admin', {
+          p_operator: userData.user.id,
+          p_target: id,
+          p_nama: patch.nama ?? null,
+          p_role: patch.role ?? null,
+          p_aktif: patch.aktif ?? null,
+        })
         .select('id, username, nama, role, aktif, created_at, password_changed_at')
         .single()
+      if (updateError?.code === '42501') return json({ error: updateError.message }, 403)
       if (updateError) throw updateError
 
       if (patch.aktif !== undefined) {
-        await admin.auth.admin.updateUserById(id, {
+        const { error: authError } = await admin.auth.admin.updateUserById(id, {
           ban_duration: patch.aktif ? 'none' : '876000h',
         })
+        if (authError) {
+          console.error('[admin-pengguna] Status Auth gagal diperbarui:', authError.message)
+          return json({ error: 'Profil tersimpan, tetapi status masuk belum diperbarui. Simpan ulang status akun untuk mencoba lagi.' }, 502)
+        }
       }
 
       return json({ data: profil })

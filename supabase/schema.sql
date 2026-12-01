@@ -982,8 +982,77 @@ begin
 end;
 $$;
 
+create or replace function public.migrasi_data_awal(p_db jsonb, p_log jsonb default null)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform public.banggala_pastikan_admin();
+  lock table bahan, menu, penjualan, mutasi, log_aktivitas,
+    pengaturan, penjualan_counter in exclusive mode;
+
+  if exists (select 1 from bahan) or exists (select 1 from menu)
+     or exists (select 1 from penjualan) or exists (select 1 from mutasi)
+     or exists (select 1 from pengaturan) or exists (select 1 from log_aktivitas)
+     or exists (select 1 from penjualan_counter) then
+    raise exception 'Cloud sudah berisi data. Migrasi awal dibatalkan.'
+      using errcode = '22023';
+  end if;
+
+  perform public.ganti_semua_data(p_db, p_log);
+end;
+$$;
+
 -- Bersihkan RPC lama dari instalasi sebelumnya (sudah tidak dipakai).
 drop function if exists public.reset_operasional(jsonb, jsonb);
+
+create or replace function public.banggala_ubah_profil_admin(
+  p_operator uuid,
+  p_target uuid,
+  p_nama text,
+  p_role text,
+  p_aktif boolean
+)
+returns setof public.profiles
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_target profiles;
+begin
+  lock table profiles in share row exclusive mode;
+  if not exists (select 1 from profiles where id = p_operator and role = 'admin' and aktif) then
+    raise exception 'Hanya admin aktif yang dapat mengelola pengguna.' using errcode = '42501';
+  end if;
+
+  select * into v_target from profiles where id = p_target;
+  if not found then
+    raise exception 'Pengguna tidak ditemukan.' using errcode = '22023';
+  end if;
+
+  if p_aktif is false or p_role = 'staf' then
+    if p_operator = p_target then
+      raise exception 'Tidak bisa menonaktifkan atau menurunkan role akun sendiri.' using errcode = '22023';
+    end if;
+    if v_target.role = 'admin' and v_target.aktif
+       and not exists (select 1 from profiles where id <> p_target and role = 'admin' and aktif) then
+      raise exception 'Harus ada minimal satu admin aktif.' using errcode = '22023';
+    end if;
+  end if;
+
+  return query update profiles
+    set nama = coalesce(p_nama, nama), role = coalesce(p_role, role), aktif = coalesce(p_aktif, aktif)
+    where id = p_target
+    returning *;
+end;
+$$;
+
+revoke execute on function public.banggala_ubah_profil_admin(uuid, uuid, text, text, boolean)
+  from public, anon, authenticated;
+grant execute on function public.banggala_ubah_profil_admin(uuid, uuid, text, text, boolean)
+  to service_role;
 
 -- ==============================================================================
 -- ROW LEVEL SECURITY
@@ -1115,6 +1184,7 @@ revoke execute on function public.catat_mutasi(text, text, text, numeric, text, 
 revoke execute on function public.ubah_mutasi(text, text, text, numeric, text, text, timestamptz, jsonb) from public, anon;
 revoke execute on function public.hapus_mutasi(text, jsonb) from public, anon;
 revoke execute on function public.ganti_semua_data(jsonb, jsonb) from public, anon;
+revoke execute on function public.migrasi_data_awal(jsonb, jsonb) from public, anon;
 
 grant execute on function public.catat_penjualan(text, timestamptz, jsonb, text, jsonb) to authenticated;
 grant execute on function public.ubah_penjualan(text, timestamptz, jsonb, text, jsonb) to authenticated;
@@ -1123,6 +1193,7 @@ grant execute on function public.catat_mutasi(text, text, text, numeric, text, t
 grant execute on function public.ubah_mutasi(text, text, text, numeric, text, text, timestamptz, jsonb) to authenticated;
 grant execute on function public.hapus_mutasi(text, jsonb) to authenticated;
 grant execute on function public.ganti_semua_data(jsonb, jsonb) to authenticated;
+grant execute on function public.migrasi_data_awal(jsonb, jsonb) to authenticated;
 grant execute on function public.catat_ganti_password() to authenticated;
 
 -- ==============================================================================
