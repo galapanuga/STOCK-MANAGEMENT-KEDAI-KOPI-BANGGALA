@@ -99,6 +99,12 @@ export function KontenWebPage() {
     ...Object.fromEntries(stok.map((item) => [item.id, draft.katalog[item.id] ??
       menuWebAwal(menuBawaan.get(item.nama.toLowerCase()) ?? item.id, item.kategori, !draft.revisi)])),
   }
+  const daftarKatalog = [
+    ...stok.map(({ id, nama, deskripsi }) => ({ id, nama, deskripsi })),
+    ...Object.entries(draft.katalog)
+      .filter(([id, item]) => id.startsWith('web:') && item.websiteOnly)
+      .map(([id, item]) => ({ id, nama: item.name ?? '', deskripsi: undefined })),
+  ].sort((a, b) => katalog[a.id].order - katalog[b.id].order)
   const ubahTeks = (key: string, nilai: string) => {
     setPesan('')
     setDraft((lama) => lama && { ...lama, teks: { ...lama.teks, [key]: nilai } })
@@ -114,7 +120,7 @@ export function KontenWebPage() {
     if (!supabase || !draft || menyimpan || unggahan) return
     setGalat('')
     setPesan('')
-    if (!draft.revisi && !stok.length) {
+    if (!draft.revisi && !daftarKatalog.length) {
       setGalat('Tambahkan atau sinkronkan menu aktif sebelum menerbitkan konten pertama.')
       return
     }
@@ -122,13 +128,16 @@ export function KontenWebPage() {
       setGalat('Salin URL dari opsi Sematkan peta di Google Maps.')
       return
     }
-    const tidakValid = stok.find(({ id }) => {
+    const tidakValid = daftarKatalog.find(({ id }) => {
       const item = katalog[id]
+      const urutanFavorit = item.favoriteOrder
       return !Number.isSafeInteger(item.order) || item.order < 0 ||
+        (urutanFavorit !== undefined && (!Number.isSafeInteger(urutanFavorit) || urutanFavorit < 1)) ||
+        (item.visible && item.websiteOnly && (!item.name?.trim() || !item.category?.trim())) ||
         (item.visible && (item.price === '' || !Number.isSafeInteger(item.price) || item.price < 0))
     })
     if (tidakValid) {
-      setGalat(`Periksa harga rupiah dan urutan tampil untuk ${tidakValid.nama}.`)
+      setGalat(`Periksa nama, kategori, harga, dan urutan untuk ${tidakValid.nama || 'menu tanpa nama'}.`)
       return
     }
     setMenyimpan(true)
@@ -156,7 +165,7 @@ export function KontenWebPage() {
     <>
       {header}
       <p className="mb-5 text-sm text-muted">
-        Ubah nama, kategori, dan deskripsi menu di <Link className="underline" to="/menu">Menu &amp; Resep</Link>.
+        Menu khusus website dapat diedit di sini. Nama dan kategori menu yang terhubung mengikuti <Link className="underline" to="/menu">Menu &amp; Resep</Link>.
         {' '}Ubah identitas, alamat, jam buka, dan tautan kedai di <Link className="underline" to="/pengaturan">Pengaturan</Link>.
       </p>
       <form onSubmit={terbitkan} noValidate>
@@ -176,16 +185,29 @@ export function KontenWebPage() {
             </details>
           ))}
           <details className="card p-4">
-            <summary className="cursor-pointer font-semibold">Katalog publik · {stok.filter(({ id }) => katalog[id].visible).length} tampil</summary>
-            {stok.length === 0 && <p className="mt-4 text-sm">Tambahkan menu aktif di Menu &amp; Resep.</p>}
-            {stok.map(({ id, nama }) => {
+            <summary className="cursor-pointer font-semibold">Katalog publik · {daftarKatalog.filter(({ id }) => katalog[id].visible).length} tampil</summary>
+            {daftarKatalog.length === 0 && <p className="mt-4 text-sm">Tambahkan menu aktif di Menu &amp; Resep.</p>}
+            {daftarKatalog.map(({ id, nama, deskripsi }) => {
               const item = katalog[id]
               return (
                 <details key={id} className="mt-3 border-t border-line pt-3">
-                  <summary className="cursor-pointer">{nama} <span className="text-sm text-muted">· {item.visible ? 'Tampil' : 'Disembunyikan'}</span></summary>
+                  <summary className="cursor-pointer">{nama || 'Menu tanpa nama'} <span className="text-sm text-muted">· {item.visible ? 'Tampil' : 'Disembunyikan'}{item.websiteOnly && ' · Khusus website'}</span></summary>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={item.visible} onChange={(e) => ubahMenu(id, { visible: e.target.checked })} /> Tampil di website</label>
                     <label className="flex items-center gap-2"><input type="checkbox" checked={item.favorite} onChange={(e) => ubahMenu(id, { favorite: e.target.checked })} /> Pilihan favorit</label>
+                    {item.websiteOnly && (
+                      <>
+                        <Field label="Nama menu" htmlFor={`${id}-nama`}>
+                          <input id={`${id}-nama`} className="input" maxLength={80} value={item.name ?? ''} onChange={(e) => ubahMenu(id, { name: e.target.value })} />
+                        </Field>
+                        <Field label="Kategori website" htmlFor={`${id}-kategori`}>
+                          <input id={`${id}-kategori`} className="input" maxLength={60} value={item.category ?? ''} onChange={(e) => ubahMenu(id, { category: e.target.value })} />
+                        </Field>
+                      </>
+                    )}
+                    <Field label="Deskripsi untuk website" htmlFor={`${id}-deskripsi-web`} className="sm:col-span-2">
+                      <textarea id={`${id}-deskripsi-web`} className="input" rows={2} maxLength={200} placeholder={deskripsi} value={item.description ?? ''} onChange={(e) => ubahMenu(id, { description: e.target.value || undefined })} />
+                    </Field>
                     <Field label="Harga (rupiah)" htmlFor={`${id}-harga`}>
                       <input id={`${id}-harga`} className="input" type="number" min={0} step={1} value={item.price} onChange={(e) => ubahMenu(id, { price: e.target.value === '' ? '' : e.target.valueAsNumber })} />
                     </Field>
@@ -199,9 +221,14 @@ export function KontenWebPage() {
                       <input id={`${id}-catatan`} className="input" maxLength={160} value={item.note} onChange={(e) => ubahMenu(id, { note: e.target.value })} />
                     </Field>
                     {item.favorite && (
-                      <Field label="Deskripsi kartu favorit" htmlFor={`${id}-deskripsi`} hint="Jika kosong, kartu memakai deskripsi dari Menu & Resep.">
-                        <textarea id={`${id}-deskripsi`} className="input" rows={2} maxLength={200} value={item.favoriteDescription ?? ''} onChange={(e) => ubahMenu(id, { favoriteDescription: e.target.value })} />
-                      </Field>
+                      <>
+                        <Field label="Deskripsi kartu favorit" htmlFor={`${id}-deskripsi`} hint="Jika kosong, kartu memakai deskripsi menu yang tampil di website.">
+                          <textarea id={`${id}-deskripsi`} className="input" rows={2} maxLength={200} value={item.favoriteDescription ?? ''} onChange={(e) => ubahMenu(id, { favoriteDescription: e.target.value })} />
+                        </Field>
+                        <Field label="Urutan kartu favorit" htmlFor={`${id}-urutan-favorit`}>
+                          <input id={`${id}-urutan-favorit`} className="input" type="number" min={1} step={1} value={item.favoriteOrder ?? ''} onChange={(e) => ubahMenu(id, { favoriteOrder: e.target.value === '' ? undefined : e.target.valueAsNumber })} />
+                        </Field>
+                      </>
                     )}
                     <Field label="Foto menu" htmlFor={`${id}-foto`}>
                       <InputGambar id={`${id}-foto`} nilai={item.image} ubah={(url) => ubahMenu(id, { image: url })} sibuk={unggah} bolehHapus />

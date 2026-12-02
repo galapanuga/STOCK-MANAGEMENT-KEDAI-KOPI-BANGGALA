@@ -110,8 +110,10 @@ publikasi pertama, terutama jika menu pernah diganti nama.
 
 Klik **Terbitkan perubahan**, lalu buka website untuk memeriksa hasilnya.
 Cache diperbarui mulai sekitar satu menit setelah permintaan terakhir yang
-tersimpan. Ubah nama, kategori, dan deskripsi menu di **Menu & Resep**;
-arsip menu juga menyembunyikannya di website. Identitas, alamat, jam buka,
+tersimpan. Menu bertanda **Khusus website** tidak tercatat sebagai menu stok.
+Nama dan kategori menu yang terhubung mengikuti **Menu & Resep**; arsipnya
+juga menyembunyikannya di website. Deskripsi publik, foto, dan urutan kartu
+favorit dapat diatur di **Katalog publik**. Identitas, alamat, jam buka,
 dan tautan kedai mengikuti **Pengaturan** setelah sinkron ke cloud.
 
 Mode lokal tidak dapat menerbitkan. Backup stok tidak mencakup pengaturan

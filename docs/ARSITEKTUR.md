@@ -106,7 +106,8 @@ notifikasi versi diurus oleh
 antrean transaksi stok. Publikasi memeriksa revisi terakhir agar perubahan
 admin lain tidak tertimpa. RPC `konten_website_publik` menggabungkan kolom
 publik `menu` dan `pengaturan` dengan publikasi berdasarkan ID menu. Menu
-arsip diabaikan; resep, bahan, pengguna, dan transaksi tidak dapat dibaca
+arsip diabaikan. Menu khusus website memakai ID berawalan `web:` dan tidak
+memerlukan baris stok. Resep, bahan, pengguna, dan transaksi tidak dapat dibaca
 melalui RPC. RLS membatasi penulisan tabel dan unggahan ke admin aktif;
 gambar di bucket `website` dapat dibaca publik.
 
