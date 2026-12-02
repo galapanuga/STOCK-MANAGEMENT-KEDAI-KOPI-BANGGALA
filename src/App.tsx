@@ -10,6 +10,7 @@ import { PenggunaPage } from './pages/PenggunaPage'
 import { PengaturanPage } from './pages/PengaturanPage'
 import { MenuPage } from './pages/MenuPage'
 import { PenjualanPage } from './pages/PenjualanPage'
+import { KontenWebPage } from './pages/KontenWebPage'
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
             <Route element={<AdminRoute />}>
               <Route path="pengguna" element={<PenggunaPage />} />
               <Route path="pengaturan" element={<PengaturanPage />} />
+              <Route path="konten-web" element={<KontenWebPage />} />
             </Route>
           </Route>
         </Route>

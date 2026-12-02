@@ -22,6 +22,7 @@ import { hitungStok, penjualanHarian, ringkasanPeriode } from './src/lib/stock'
 import { akunBackupLokal, bacaBackup, normalisasiDB } from './src/lib/storage'
 import { tokenUntukAkun } from './src/lib/supabase'
 import { statusBukaSekarang } from './src/lib/operasional'
+import { menuWebAwal } from './src/lib/kontenWeb'
 import { buatDatabaseAwal, inisialisasiDB } from './src/lib/seed'
 import { filterSetelahRiwayat, gantiSemuaDataCloud, mapProfilFromRow } from './src/lib/cloudDb'
 import {
@@ -68,6 +69,10 @@ function ujiKatalog(): void {
   sama(new Set(bahan.map((b) => b.id)).size, bahan.length, 'ID bahan katalog unik')
   sama(new Set(menu.map((m) => m.id)).size, menu.length, 'ID menu katalog unik')
   sama(menu.length, 28, 'Jumlah menu katalog sesuai web profil')
+  const web = menu.map(({ id, kategori }) => menuWebAwal(id, kategori, true))
+  cek(web.every((item) => item.visible && typeof item.price === 'number' && item.price > 0), 'Publikasi awal mempertahankan harga menu bawaan')
+  sama(web.filter((item) => item.favorite && item.image).length, 3, 'Publikasi awal memuat tiga favorit bergambar')
+  sama(menuWebAwal('mnu_teh', 'Minuman', false).visible, false, 'Menu tanpa publikasi tidak muncul otomatis setelah publikasi pertama')
 
   const bahanMap = new Map(bahan.map((b) => [b.id, b]))
   for (const m of menu) {

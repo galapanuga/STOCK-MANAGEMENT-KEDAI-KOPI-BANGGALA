@@ -100,6 +100,23 @@ ketika perangkat lain lebih dulu memakai stok yang sama.
 
 ## Admin
 
+### Konten Website
+
+Buka **Konten Website** sebagai admin saat terhubung ke Supabase. Pilih bagian
+halaman untuk mengubah teks, logo, foto, atau sertifikat. Gambar menerima
+JPG, PNG, atau WebP hingga 5 MB. Di **Katalog publik**, pilih menu yang tampil,
+isi harga rupiah, dan atur foto, favorit, dan urutannya. Periksa daftar sebelum
+publikasi pertama, terutama jika menu pernah diganti nama.
+
+Klik **Terbitkan perubahan**, lalu buka website untuk memeriksa hasilnya.
+Cache diperbarui mulai sekitar satu menit setelah permintaan terakhir yang
+tersimpan. Ubah nama, kategori, dan deskripsi menu di **Menu & Resep**;
+arsip menu juga menyembunyikannya di website. Identitas, alamat, jam buka,
+dan tautan kedai mengikuti **Pengaturan** setelah sinkron ke cloud.
+
+Mode lokal tidak dapat menerbitkan. Backup stok tidak mencakup pengaturan
+publikasi atau gambar website.
+
 ### Kelola bahan, menu, dan resep
 
 - **Bahan & Stok → Tambah Bahan**: isi nama, kategori, satuan, dan stok
