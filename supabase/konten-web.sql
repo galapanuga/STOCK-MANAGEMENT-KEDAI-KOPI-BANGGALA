@@ -28,21 +28,23 @@ as $$
     'teks', w.teks,
     'menu', coalesce((
       select jsonb_agg(jsonb_build_object(
-        'id', m.id,
-        'name', m.nama,
-        'category', m.kategori,
-        'description', m.deskripsi,
+        'id', k.key,
+        'name', coalesce(k.value ->> 'name', m.nama),
+        'category', coalesce(k.value ->> 'category', m.kategori),
+        'description', coalesce(k.value ->> 'description', m.deskripsi),
         'price', k.value -> 'price',
         'label', k.value -> 'label',
         'note', k.value -> 'note',
         'image', k.value -> 'image',
         'favorite', k.value -> 'favorite',
+        'favoriteOrder', k.value -> 'favoriteOrder',
         'favoriteDescription', k.value -> 'favoriteDescription',
         'order', k.value -> 'order'
-      ) order by (k.value -> 'order'), m.nama, m.id)
+      ) order by (k.value -> 'order'), coalesce(k.value ->> 'name', m.nama), k.key)
       from jsonb_each(w.katalog) k
-      join public.menu m on m.id = k.key
-      where not m.arsip and k.value -> 'visible' = 'true'::jsonb
+      left join public.menu m on m.id = k.key
+      where k.value -> 'visible' = 'true'::jsonb
+        and (not m.arsip or (k.key like 'web:%' and k.value -> 'websiteOnly' = 'true'::jsonb))
     ), '[]'::jsonb),
     'info', (
       select jsonb_build_object(

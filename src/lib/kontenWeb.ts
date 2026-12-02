@@ -62,11 +62,16 @@ export const teksAwal = Object.fromEntries(
 export const kolomGambar = new Set(['logo', 'heroImage', 'halalImage'])
 
 export interface MenuWeb {
+  websiteOnly?: boolean
+  name?: string
+  category?: string
+  description?: string
   price: number | ''
   label: string
   note: string
   image: string
   favorite: boolean
+  favoriteOrder?: number
   favoriteDescription: string
   visible: boolean
   order: number
