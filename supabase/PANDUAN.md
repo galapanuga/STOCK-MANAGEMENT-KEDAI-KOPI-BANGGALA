@@ -61,6 +61,22 @@ Langkah penggunaan harian ada di [Panduan Operasional](../docs/PANDUAN-OPERASION
 
 ## 3. Jalankan Skema Database
 
+### Konten Website
+
+Untuk proyek baru maupun upgrade, jalankan [`konten-web.sql`](konten-web.sql)
+setelah [`schema.sql`](schema.sql). Uji dulu di staging dengan akun admin,
+akun staf, dan akses tanpa login. Atur `SUPABASE_URL` serta
+`SUPABASE_ANON_KEY` pada project Vercel landing page ke project Supabase
+yang sama dengan Banggala Stock. Gunakan URL dan key publik yang juga
+dipakai oleh `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY`.
+
+Pastikan tabel `menu`, `pengaturan`, dan `konten_web` tetap tidak dapat dibaca
+anon. Panggil `GET /rest/v1/rpc/konten_website_publik` menggunakan key publik:
+hasil sebelum publikasi pertama adalah `null`; setelah publikasi hasilnya
+terdiri dari `teks`, `menu`, dan `info`, tanpa resep. Website memakai konten
+bawaan sampai publikasi pertama. Setelah verifikasi staging dan persetujuan
+rilis, jalankan migrasi produksi sebelum deploy kedua aplikasi.
+
 1. Buka **SQL Editor** di dashboard Supabase.
 2. Buka file [`schema.sql`](./schema.sql) dari repositori ini.
 3. Salin **seluruh** isinya, tempel ke SQL Editor, lalu klik **Run**.

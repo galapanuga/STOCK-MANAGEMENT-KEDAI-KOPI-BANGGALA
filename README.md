@@ -47,6 +47,7 @@ laba, atau nilai inventaris.
 | **Mutasi stok** | Masuk/keluar manual; stok tidak boleh negatif. |
 | **Laporan** | Periode preset/kustom, rekap bahan & menu, detail mutasi, ekspor CSV, cetak. |
 | **Pengaturan & backup** | Identitas kedai, jam operasional, keamanan akun, backup/restore JSON, reset data, log aktivitas. |
+| **Konten Website** | Admin cloud dapat menerbitkan teks, gambar, harga, dan menu favorit ke landing page. |
 
 ---
 

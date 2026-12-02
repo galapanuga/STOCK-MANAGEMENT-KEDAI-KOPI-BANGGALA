@@ -102,6 +102,14 @@ notifikasi versi diurus oleh
 
 ## Izin, pemulihan, dan batas data
 
+**Konten Website** tersimpan di `konten_web` di luar snapshot, backup, dan
+antrean transaksi stok. Publikasi memeriksa revisi terakhir agar perubahan
+admin lain tidak tertimpa. RPC `konten_website_publik` menggabungkan kolom
+publik `menu` dan `pengaturan` dengan publikasi berdasarkan ID menu. Menu
+arsip diabaikan; resep, bahan, pengguna, dan transaksi tidak dapat dibaca
+melalui RPC. RLS membatasi penulisan tabel dan unggahan ke admin aktif;
+gambar di bucket `website` dapat dibaca publik.
+
 - `ProtectedRoute` dan `AdminRoute` mengatur akses halaman. Di cloud, RLS
   mengatur akses tabel, dan RPC memeriksa profil aktif serta peran yang
   dibutuhkan. Klien tidak menulis langsung ke tabel transaksi stok.

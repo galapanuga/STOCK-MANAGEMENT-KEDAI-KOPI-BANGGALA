@@ -28,6 +28,7 @@ const JUDUL_HALAMAN: Record<string, string> = {
   '/laporan': 'Laporan',
   '/pengguna': 'Pengguna',
   '/pengaturan': 'Pengaturan',
+  '/konten-web': 'Konten Website',
 }
 
 function inisial(nama: string): string {
@@ -88,6 +89,7 @@ export function Layout() {
   const navigasiAdmin = [
     { ke: '/pengguna', label: 'Pengguna', ikon: IconUsers },
     { ke: '/pengaturan', label: 'Pengaturan', ikon: IconSettings },
+    { ke: '/konten-web', label: 'Konten Website', ikon: IconBook },
   ]
 
   const keluar = () => {
